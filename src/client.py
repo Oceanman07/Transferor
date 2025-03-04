@@ -1,0 +1,52 @@
+import os
+import struct
+import logging
+from base64 import b64decode
+
+from colorama import Fore, Style
+
+from .connector import ClientConnection
+from .elements import AfterDirSign, System
+from .utils import write_file
+
+
+class Receiver:
+    def __init__(self, connection: ClientConnection):
+        self.__connection = connection
+        self.__running = True
+        self.__server_system = None
+
+    def __correct_after_dir_sign(self, path):
+        # Macos cannot recognize before '\\' is a directory, Windows recognizes '\' is a directory
+        return path.replace(AfterDirSign.WINDOWS, AfterDirSign.UNIX) if self.__server_system == System.WINDOWS else path
+
+    def __write_file(self, data):
+        file_name = self.__correct_after_dir_sign(data['file_name'])
+        file_content = b64decode(data['file_content'])
+        write_file(os.path.join(os.getcwd(), file_name), file_content)
+
+    def __make_dir(self, data):
+        dir_name = self.__correct_after_dir_sign(data['dir_name'])
+        os.makedirs(os.path.join(os.getcwd(), dir_name), exist_ok=True)
+
+    def run(self):
+        while self.__running:
+            try:
+                data = self.__connection.recv_data()
+            except struct.error:
+                logging.info(f'{Fore.RED}>>> Lost connection to server')
+                return
+
+            if data in (System.MACOS, System.LINUX, System.WINDOWS):
+                self.__server_system = data
+
+            elif data == '__BruhPlzStop__':
+                self.__running = False
+
+            elif isinstance(data, dict):
+                if data['is_file']:
+                    self.__write_file(data)
+                    logging.info(f'{Fore.CYAN}Transfered{Style.RESET_ALL}     {data["file_name"]}')
+                else:
+                    self.__make_dir(data)
+

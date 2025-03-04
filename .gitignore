@@ -1,0 +1,6 @@
+data_sender/
+data_receiver/
+data_receiver2/
+*.txt
+/*.py
+!main.py
