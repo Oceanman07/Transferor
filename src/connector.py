@@ -1,6 +1,7 @@
 import socket 
 import struct
 import pickle
+import time
 
 
 class ClientConnection:
@@ -45,6 +46,7 @@ class ServerConnection:
 
     def close(self):
         list(map(self.disconnect, self.__connections))
+        time.sleep(1)
         self.__server.close()
 
     def send_data(self, connection, data):
