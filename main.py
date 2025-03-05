@@ -6,7 +6,8 @@ from colorama import Style, Fore
 from src.connector import ServerConnection, ClientConnection
 from src.server import Sender, Rules
 from src.client import Receiver
-from src.elements import DEFAULT_MAX_CLIENTS, DEFAULT_LIMITED_SIZE
+from src.elements import DEFAULT_PORT, DEFAULT_MAX_CLIENTS, DEFAULT_MAX_SIZE
+from src.utils import convert_bytes
 
 
 def config():
@@ -19,20 +20,27 @@ def config():
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--sender', dest='sender', action='store_true')
-    parser.add_argument('--receiver', dest='receiver', action='store_true')
-    parser.add_argument('--host', dest='hostname')
-    parser.add_argument('--port', dest='port', type=int)
-    parser.add_argument('-m', '--max-clients', dest='max_clients', type=int, default=DEFAULT_MAX_CLIENTS)
-    parser.add_argument('-l', '--limited-size', dest='limited_size', type=int, default=DEFAULT_LIMITED_SIZE)
-    parser.add_argument('-ne', '--not-ends-with', dest='not_ends_with', default='FvckYou')
+    parser.add_argument('--sender', dest='sender', action='store_true', 
+                        help='Run the program in sender mode (server)')
+    parser.add_argument('--receiver', dest='receiver', action='store_true', 
+                        help='un the program in receiver mode (client)')
+    parser.add_argument('--host', dest='hostname', 
+                        help='Specify IP address or hostname')
+    parser.add_argument('--port', dest='port', type=int, default=DEFAULT_PORT,
+                        help=f'Specify the port (default {DEFAULT_PORT})')
+    parser.add_argument('-m', '--max-clients', dest='max_clients', type=int, default=DEFAULT_MAX_CLIENTS,
+                        help=f'Maximum numbers of recievers (default: {DEFAULT_MAX_CLIENTS})')
+    parser.add_argument('-l', '--max-size', dest='max_size', type=int, default=DEFAULT_MAX_SIZE,
+                        help=f'Maximum size of each file (default: {convert_bytes(DEFAULT_MAX_SIZE)})')
+    parser.add_argument('-e', '--excluded_suffixes', dest='excluded_suffixes', default=None, action='append',
+                        help='Filter out files ending with (default: None)')
     return parser.parse_args()
 
 def run_sender(args):
     rules = Rules(
         max_clients=args.max_clients,
-        limited_size=args.limited_size,
-        not_ends_with=args.not_ends_with
+        max_size=args.max_size,
+        excluded_suffixes=args.excluded_suffixes
     )
     connection = ServerConnection(args.hostname, args.port)
     sender = Sender(connection, rules)

@@ -12,12 +12,12 @@ from .utils import read_file, convert_bytes
 
 
 class Rules:
-    def __init__(self, max_clients, not_ends_with, limited_size):
+    def __init__(self, max_clients, excluded_suffixes, max_size):
         self.__root_directory = "."
         self.__server_system = platform.system()
         self.__max_clients = max_clients
-        self.__limited_size = limited_size
-        self.__not_ends_with = not_ends_with
+        self.__max_size = max_size
+        self.__excluded_suffixes = excluded_suffixes
 
     def root_directory(self):
         return self.__root_directory
@@ -29,14 +29,19 @@ class Rules:
         return self.__max_clients
 
     def limited_size(self):
-        return self.__limited_size
+        return self.__max_size
 
     def is_valid_size(self, file_path):
         file_size = os.path.getsize(file_path)
-        return file_size <= self.__limited_size
+        return file_size <= self.__max_size
 
     def is_valid_endpath(self, file_path): 
-        return not file_path.endswith(self.__not_ends_with)
+        if not self.__excluded_suffixes:
+            return True
+        for invalid_ending in self.__excluded_suffixes:
+            if file_path.endswith(invalid_ending):
+                return False
+        return True
 
 class Sender:
     def __init__(self, connection: ServerConnection, rules: Rules):
@@ -96,6 +101,7 @@ class Sender:
 
     def run(self):
         logging.info(f'Sending files in: {os.getcwd()}')
+        logging.info(f'PID: {os.getpid()}')
         logging.info(f'Max clients: {self.__rules.max_clients()}')
         logging.info(f'Limited size: {convert_bytes(self.__rules.limited_size())}')
 
