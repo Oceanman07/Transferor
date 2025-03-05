@@ -1,6 +1,6 @@
 import socket 
 import struct
-import json
+import pickle
 
 
 class ClientConnection:
@@ -21,7 +21,7 @@ class ClientConnection:
             data += chunk
             del chunk
 
-        return json.loads(data.decode())
+        return pickle.loads(data)
 
 
 class ServerConnection:
@@ -48,7 +48,7 @@ class ServerConnection:
         self.__server.close()
 
     def send_data(self, connection, data):
-        serialized_data = json.dumps(data).encode()
+        serialized_data = pickle.dumps(data)
         prefix_length = struct.pack("!I", len(serialized_data))
 
         connection.sendall(prefix_length + serialized_data)

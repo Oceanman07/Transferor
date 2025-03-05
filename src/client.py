@@ -1,7 +1,6 @@
 import os
 import struct
 import logging
-from base64 import b64decode
 
 from colorama import Fore, Style
 
@@ -22,8 +21,12 @@ class Receiver:
 
     def __write_file(self, data):
         file_name = self.__correct_after_dir_sign(data['file_name'])
-        file_content = b64decode(data['file_content'])
-        write_file(os.path.join(os.getcwd(), file_name), file_content)
+        file_content = data['file_content']
+        try:
+            write_file(os.path.join(os.getcwd(), file_name), file_content)
+        except OSError:
+            # this exception raises when trying to write "Icon\r" of macOS
+            pass
 
     def __make_dir(self, data):
         dir_name = self.__correct_after_dir_sign(data['dir_name'])

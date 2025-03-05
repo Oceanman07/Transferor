@@ -3,9 +3,8 @@ import time
 import logging 
 import platform
 import threading
-from base64 import b64encode 
 
-from colorama import Fore, Style
+from colorama import Fore
 
 from .connector import ServerConnection
 from .elements import AfterDirSign
@@ -57,7 +56,7 @@ class Sender:
                     data = {
                         "is_file": True,
                         "file_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:]),
-                        "file_content": b64encode(read_file(relative_path)).decode()
+                        "file_content": read_file(relative_path)
                     }
                     self.__connection.send_data(client, data)
             else:
