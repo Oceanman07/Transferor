@@ -45,6 +45,7 @@ class ServerConnection:
         self.__connections.remove(client)
 
     def close(self):
+        list(map(lambda connection: self.send_data(connection, '__BruhPlzStop__'), self.__connections))
         list(map(self.disconnect, self.__connections))
         time.sleep(1)
         self.__server.close()

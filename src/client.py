@@ -12,7 +12,6 @@ from .utils import write_file
 class Receiver:
     def __init__(self, connection: ClientConnection):
         self.__connection = connection
-        self.__running = True
         self.__server_system = None
 
     def __correct_after_dir_sign(self, path):
@@ -33,7 +32,7 @@ class Receiver:
         os.makedirs(os.path.join(os.getcwd(), dir_name), exist_ok=True)
 
     def run(self):
-        while self.__running:
+        while True:
             try:
                 data = self.__connection.recv_data()
             except struct.error:
@@ -44,7 +43,7 @@ class Receiver:
                 self.__server_system = data
 
             elif data == '__BruhPlzStop__':
-                self.__running = False
+                break
 
             elif isinstance(data, dict):
                 if data['is_file']:

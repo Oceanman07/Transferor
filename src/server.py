@@ -73,10 +73,6 @@ class Sender:
                     self.__connection.send_data(client, data)
                     self.__sendall_files(client, relative_path)
 
-    def __stop(self, client):
-        self.__connection.send_data(client, "__BruhPlzStop__")
-        self.__connection.disconnect(client)
-
     def __handle(self, client):
         self.__sending = True
         self.__connection.send_data(client, self.__rules.server_system())
@@ -92,7 +88,8 @@ class Sender:
             self.__sending = False
             return 
 
-        self.__stop(client)
+        self.__connection.send_data(client, '__BruhPlzStop__')
+        self.__connection.disconnect(client)
         self.__sending = False
 
     def __init_handling_thread(self, client):
