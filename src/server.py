@@ -54,24 +54,24 @@ class Sender:
             relative_path = os.path.join(root_directory, path)
             if os.path.isfile(relative_path):
                 if not self.__rules.is_valid_endpath(relative_path):
-                    pass
+                    continue
                 if not self.__rules.is_valid_size(relative_path):
-                    pass
-                else:
-                    data = {
-                        "is_file": True,
-                        "file_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:]),
-                        "file_content": read_file(relative_path)
-                    }
-                    self.__connection.send_data(client, data)
+                    continue
+                data = {
+                    "is_file": True,
+                    "file_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:]),
+                    "file_content": read_file(relative_path)
+                }
+                self.__connection.send_data(client, data)
             else:
-                if self.__rules.is_valid_endpath(relative_path):
-                    data = {
-                        "is_file": False,
-                        "dir_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:])
-                    }
-                    self.__connection.send_data(client, data)
-                    self.__sendall_files(client, relative_path)
+                if not self.__rules.is_valid_endpath(relative_path):
+                    continue
+                data = {
+                    "is_file": False,
+                    "dir_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:])
+                }
+                self.__connection.send_data(client, data)
+                self.__sendall_files(client, relative_path)
 
     def __handle(self, client):
         self.__sending = True
