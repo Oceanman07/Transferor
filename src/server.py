@@ -90,10 +90,8 @@ class Sender:
             self.__sending = False
             return 
 
-        print('>>> Sent all files <<<')
         self.__connection.send_data(client, '__BruhPlzStop__')
         self.__connection.disconnect(client)
-        print(f'>>> Stop {addr} connection')
         self.__sending = False
         logging.info(f'>>> Successfully sending files to {addr}')
 
@@ -105,7 +103,7 @@ class Sender:
         logging.info(f'Sending files in: {os.getcwd()}')
         logging.info(f'PID: {os.getpid()}')
         logging.info(f'Max clients: {self.__rules.max_clients()}')
-        logging.info(f'Limited size: {convert_bytes(self.__rules.limited_size())}')
+        logging.info(f'Max file size: {convert_bytes(self.__rules.limited_size())}')
 
         self.__connection.start_listening(2)
         logging.info('>>> Start listening for incoming connections')

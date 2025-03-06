@@ -3,21 +3,11 @@ import struct
 import pickle
 import time
 
-_MAX_BUFFER = 1024 * 1024 * 1024
-# 1GB recv and send buffer at the time wont break anything
-# just make sure the system use the max allowed size buffer
-# its like if the system allows 1GB, then the recv and send process will recv and send 1GB at the time
-# if not it will use the max allowed buffer it allows
 
 class ClientConnection:
     def __init__(self, hostname, ip):
         self.__connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.__set_socket_options()
         self.__connection.connect((hostname, ip))
-
-    def __set_socket_options(self):
-        # boot the recv process
-        self.__connection.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, _MAX_BUFFER)
 
     def close(self):
         self.__connection.close()
@@ -46,8 +36,6 @@ class ServerConnection:
     def __set_socket_options(self):
         # prevent Address already in use error after server cashing then restarting immediately
         self.__server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        # boot the sending process
-        self.__server.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, _MAX_BUFFER)
 
     def start_listening(self, max_connections):
         self.__server.listen(max_connections)
