@@ -19,7 +19,9 @@ def config():
     )
 
 def parse_args():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="The Sender directory is the current directory"
+    )
     parser.add_argument('--sender', dest='sender', action='store_true', 
                         help='Run the program in sender mode (server)')
     parser.add_argument('--receiver', dest='receiver', action='store_true', 

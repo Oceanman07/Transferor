@@ -74,23 +74,28 @@ class Sender:
                 self.__sendall_files(client, relative_path)
 
     def __handle(self, client):
+        addr = self.__connection.get_connection_addr(client)
+
         self.__sending = True
         self.__connection.send_data(client, self.__rules.server_system())
         try:
             self.__sendall_files(client, self.__rules.root_directory())
         except (ConnectionResetError, BrokenPipeError):
             self.__connection.disconnect(client)
+            logging.info(f'{Fore.RED}>>> Lost connection with {addr}')
             self.__sending = False
-            logging.info(f'{Fore.RED}>>> Lost connection from {client}')
             return
         except OSError:
             # This exception raises when keyboardinterupt received
             self.__sending = False
             return 
 
+        print('>>> Sent all files <<<')
         self.__connection.send_data(client, '__BruhPlzStop__')
         self.__connection.disconnect(client)
+        print(f'>>> Stop {addr} connection')
         self.__sending = False
+        logging.info(f'>>> Successfully sending files to {addr}')
 
     def __init_handling_thread(self, client):
         thread = threading.Thread(target=self.__handle, args=(client,))
@@ -110,12 +115,13 @@ class Sender:
             client = self.__connection.accept_connection()
             self.__init_handling_thread(client)
 
+            addr = self.__connection.get_connection_addr(client)
+            logging.info(f'>>> Got a new connection from {addr}')
+
             accepted_clients += 1
-            logging.info(f">>> Got {accepted_clients} {'connections' if accepted_clients > 1 else 'connection'}")
             if accepted_clients == self.__rules.max_clients():
                 while True:
                     if not self.__sending:
                         return
-                    
                     time.sleep(1)
 
