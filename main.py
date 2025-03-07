@@ -29,14 +29,14 @@ def parse_args():
     parser.add_argument('--host', dest='hostname', 
                         help='Specify IP address or hostname')
     parser.add_argument('--port', dest='port', type=int, default=DEFAULT_PORT,
-                        help=f'Specify the port (default: {DEFAULT_PORT})')
+                        help=f'Specify the port (default {DEFAULT_PORT})')
     parser.add_argument('-m', '--max-clients', dest='max_clients', type=int, default=DEFAULT_MAX_CLIENTS,
                         help=f'Maximum numbers of recievers (default: {DEFAULT_MAX_CLIENTS})')
     parser.add_argument('-l', '--max-size', dest='max_size', type=int, default=DEFAULT_MAX_SIZE,
                         help=f'Maximum size of each file (default: {convert_bytes(DEFAULT_MAX_SIZE)})')
-    parser.add_argument('-e', '--excluded-suffixes', dest='excluded_suffixes', default=None, action='append',
+    parser.add_argument('-es', '--excluded-suffixes', dest='excluded_suffixes', default=None, action='append',
                         help='Filter out files ending with (default: None)')
-    parser.add_argument('-s', '--excluded-prefixes', dest='excluded_prefixes', default=None, action='append',
+    parser.add_argument('-ep', '--excluded-prefixes', dest='excluded_prefixes', default=None, action='append',
                         help='Filter out files starting with (default: None)')
     return parser.parse_args()
 
