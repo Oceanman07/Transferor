@@ -149,6 +149,12 @@ class Sender:
         logging.info(f'Sending {self.__sending_files_num} files in: {os.getcwd()}')
         logging.info(f'Max clients: {self.__rules.max_clients()}')
         logging.info(f'Max file size: {convert_bytes(self.__rules.max_allowed_size())}')
+        if self.__rules.get_excluded_directories():
+            logging.info(f'Excluded directories: {self.__rules.get_excluded_directories()}')
+        if self.__rules.get_excluded_files():
+            logging.info(f'Excluded files: {self.__rules.get_excluded_files()}')
+        if self.__rules.get_excluded_file_suffixes():
+            logging.info(f'Excluded file suffixes: {self.__rules.get_excluded_file_suffixes()}')
 
     def run(self):
         self.__show_server_rules()
