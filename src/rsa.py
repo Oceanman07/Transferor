@@ -1,0 +1,38 @@
+from Crypto.Cipher import PKCS1_OAEP
+from Crypto.PublicKey import RSA
+
+from src.utils import read_file, write_file
+
+
+_PRIVATE_KEY_FILE = 'private.pem'
+_PUBLIC_KEY_FILE = 'public.pem'
+
+def generate_public_and_private_key():
+    key = RSA.generate(2048)
+    private_key = key.export_key()
+    public_key = key.public_key().export_key()
+
+    write_file(_PRIVATE_KEY_FILE, private_key)
+    write_file(_PUBLIC_KEY_FILE, public_key)
+    return None
+
+def get_public_pem_key():
+    return read_file(_PUBLIC_KEY_FILE)
+
+def get_private_pem_key():
+    return read_file(_PRIVATE_KEY_FILE)
+
+def load_private_key(pem_key):
+    return RSA.import_key(pem_key)
+
+def load_public_key(pem_key):
+    return RSA.import_key(pem_key)
+
+def encrypt(public_key, data):
+    cipher = PKCS1_OAEP.new(public_key)
+    return cipher.encrypt(data)
+
+def decrypt(private_key, encrypted_data):
+    cipher = PKCS1_OAEP.new(private_key)
+    return cipher.decrypt(encrypted_data)
+

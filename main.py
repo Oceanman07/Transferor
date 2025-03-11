@@ -30,6 +30,8 @@ def parse_args():
                         help='Specify IP address or hostname')
     parser.add_argument('--port', dest='port', type=int, default=DEFAULT_PORT,
                         help=f'Specify the port (default {DEFAULT_PORT})')
+    parser.add_argument('-p', '--password', dest='password', default=None,
+                        help='Password for verifying (Optional)')
     parser.add_argument('-m', '--max-clients', dest='max_clients', type=int, default=DEFAULT_MAX_CLIENTS,
                         help=f'Maximum numbers of recievers (default: {DEFAULT_MAX_CLIENTS})')
     parser.add_argument('-l', '--max-size', dest='max_size', type=int, default=DEFAULT_MAX_SIZE,
@@ -48,6 +50,8 @@ def run_sender(args):
         excluded_prefixes=args.excluded_prefixes
     )
     connection = ServerConnection(args.hostname, args.port)
+    if args.password:
+        connection.set_password(args.password)
     sender = Sender(connection, rules)
     try:
         sender.run()
@@ -57,6 +61,7 @@ def run_sender(args):
 
 def run_receiver(args):
     connection = ClientConnection(args.hostname, args.port)
+    connection.login(args.password)
     receiver = Receiver(connection)
     try:
         receiver.run()

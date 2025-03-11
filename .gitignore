@@ -1,6 +1,8 @@
 data_sender/
+document/
 data_receiver/
 data_receiver2/
 *.txt
 /*.py
 !main.py
+*.pem

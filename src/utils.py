@@ -1,4 +1,6 @@
 import os
+import random
+
 
 def convert_bytes(size):
     for i in ["bytes", "KB", "MB", "GB"]:
@@ -16,3 +18,11 @@ def read_file(path, mode='rb'):
 def write_file(path, data, mode='wb'):
     with open(path, mode) as f:
         f.write(data)
+
+def generate_random_string(length=20):
+    lower_case = 'qwertyuiopasdfghjklzxcvbnm'
+    upper_case = lower_case.upper()
+    number = '0123456789'
+    special_chrs = '!@#$%^&*()/|`?<>'
+    total = lower_case + upper_case + number + special_chrs
+    return ''.join(random.choices(total, k=length))

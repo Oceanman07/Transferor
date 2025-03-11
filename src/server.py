@@ -7,7 +7,7 @@ import threading
 from colorama import Fore
 
 from .connector import ServerConnection
-from .elements import AfterDirSign
+from .elements import TypeContent, AfterDirSign
 from .utils import read_file, convert_bytes
 
 
@@ -75,7 +75,7 @@ class Sender:
                 if not self.__rules.is_valid_size(relative_path):
                     continue
                 data = {
-                    "is_file": True,
+                    "content_type": TypeContent.FILE,
                     "file_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:]),
                     "file_content": read_file(relative_path)
                 }
@@ -83,23 +83,42 @@ class Sender:
             else:
                 if not self.__rules.is_valid_endpath_name(relative_path):
                     continue
-                if not self.__rules.is_valid_endpath_name(relative_path):
+                if not self.__rules.is_valid_startpath_name(relative_path):
                     continue
                 data = {
-                    "is_file": False,
+                    "content_type": TypeContent.DIRECTORY,
                     "dir_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:])
                 }
                 self.__connection.send_data(client, data)
                 self.__sendall_files(client, relative_path)
 
+    def __get_sending_files_num(self):
+        num = 0
+        for dir_path, _, file_names in os.walk(self.__rules.root_directory()):
+            for file_name in file_names:
+                file_path = os.path.join(dir_path, file_name)
+                if os.path.isfile(file_path):
+                    num += 1
+        return num
+
+    def __send_server_info(self, client):
+        self.__connection.send_data(
+            client, 
+            {
+                'content_type': TypeContent.SERVER_INFO,
+                'system': self.__rules.server_system(), # sending server system to track the after directory sign
+                'total_files': self.__get_sending_files_num()
+            }
+        )
+
     def __handle(self, client):
         addr = self.__connection.get_connection_addr(client)
-
         self.__sending = True
-        self.__connection.send_data(client, self.__rules.server_system())
+        self.__send_server_info(client)
         try:
             self.__sendall_files(client, self.__rules.root_directory())
         except (ConnectionResetError, BrokenPipeError):
+            # This exception raises when client suddenly losing connection
             self.__connection.disconnect(client)
             logging.info(f'{Fore.RED}>>> Lost connection with {addr}')
             self.__sending = False
@@ -109,7 +128,7 @@ class Sender:
             self.__sending = False
             return 
 
-        self.__connection.send_data(client, '__BruhPlzStop__')
+        self.__connection.send_data(client, TypeContent.CLOSE_SIGNAL)
         self.__connection.disconnect(client)
         self.__sending = False
         logging.info(f'>>> Successfully sending files to {addr}')
@@ -118,7 +137,7 @@ class Sender:
         thread = threading.Thread(target=self.__handle, args=(client,))
         thread.start()
 
-    def run(self):
+    def __show_server_rules(self):
         logging.info(f'Sending files in: {os.getcwd()}')
         logging.info(f'PID: {os.getpid()}')
         logging.info(f'Max clients: {self.__rules.max_clients()}')
@@ -128,16 +147,20 @@ class Sender:
         if self.__rules.is_check_endpath_name():
             logging.info(f'Files not ending with {self.__rules.get_excluded_suffixes()}')
 
-        self.__connection.start_listening(2)
+    def run(self):
+        self.__show_server_rules()
+        self.__connection.start_listening(self.__rules.max_clients())
         logging.info('>>> Start listening for incoming connections')
         
         accepted_clients = 0
         while True:
-            client = self.__connection.accept_connection()
-            self.__init_handling_thread(client)
+            conn = self.__connection.accept_connection()
+            if not conn['accepted']:
+                logging.info(f'>>> Refuse connection to {conn["address"]}')
+                continue
 
-            addr = self.__connection.get_connection_addr(client)
-            logging.info(f'>>> Got a new connection from {addr}')
+            self.__init_handling_thread(conn['connection'])
+            logging.info(f'>>> Got a new connection from {conn["address"]}')
 
             accepted_clients += 1
             if accepted_clients == self.__rules.max_clients():
