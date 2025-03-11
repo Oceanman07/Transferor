@@ -1,26 +1,29 @@
+import os
+from tempfile import gettempdir
+
 from Crypto.Cipher import PKCS1_OAEP
 from Crypto.PublicKey import RSA
 
 from src.utils import read_file, write_file
 
 
-_PRIVATE_KEY_FILE = 'private.pem'
-_PUBLIC_KEY_FILE = 'public.pem'
+_PRIVATE_KEY_PATH = os.path.join(gettempdir(), 'private.pem')
+_PUBLIC_KEY_PATH = os.path.join(gettempdir(), 'public.pem')
 
 def generate_public_and_private_key():
     key = RSA.generate(2048)
     private_key = key.export_key()
     public_key = key.public_key().export_key()
 
-    write_file(_PRIVATE_KEY_FILE, private_key)
-    write_file(_PUBLIC_KEY_FILE, public_key)
+    write_file(_PRIVATE_KEY_PATH, private_key)
+    write_file(_PUBLIC_KEY_PATH, public_key)
     return None
 
 def get_public_pem_key():
-    return read_file(_PUBLIC_KEY_FILE)
+    return read_file(_PUBLIC_KEY_PATH)
 
 def get_private_pem_key():
-    return read_file(_PRIVATE_KEY_FILE)
+    return read_file(_PRIVATE_KEY_PATH)
 
 def load_private_key(pem_key):
     return RSA.import_key(pem_key)
