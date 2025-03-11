@@ -52,7 +52,7 @@ class Receiver:
                 elif data['content_type'] == TypeContent.FILE:
                     self.__write_file(data)
                     transfered_file_nums += 1
-                    logging.info(f'{Fore.CYAN}Transfered [{transfered_file_nums}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
+                    logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
 
                 elif data['content_type'] == TypeContent.DIRECTORY:
                     self.__make_dir(data)
