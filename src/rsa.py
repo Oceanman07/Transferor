@@ -4,7 +4,7 @@ from tempfile import gettempdir
 from Crypto.Cipher import PKCS1_OAEP
 from Crypto.PublicKey import RSA
 
-from src.utils import read_file, write_file
+from .utils import read_file, write_file
 
 
 _PRIVATE_KEY_PATH = os.path.join(gettempdir(), 'private.pem')
