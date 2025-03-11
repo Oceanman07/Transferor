@@ -36,18 +36,21 @@ def parse_args():
                         help=f'Maximum numbers of recievers (default: {DEFAULT_MAX_CLIENTS})')
     parser.add_argument('-l', '--max-size', dest='max_size', type=int, default=DEFAULT_MAX_SIZE,
                         help=f'Maximum size of each file (default: {convert_bytes(DEFAULT_MAX_SIZE)})')
-    parser.add_argument('-es', '--excluded-suffixes', dest='excluded_suffixes', default=None, action='append',
-                        help='Filter out files ending with (default: None)')
-    parser.add_argument('-ep', '--excluded-prefixes', dest='excluded_prefixes', default=None, action='append',
-                        help='Filter out files starting with (default: None)')
+    parser.add_argument('-ed', '--excluded-dirs', dest='excluded_directories', action='append', default=[],
+                        help='Filter out unwanted directories (default: None)')
+    parser.add_argument('-ef', '--excluded-files', dest='excluded_files', action='append', default=[],
+                        help='Filter out unwanted files (default: None)')
+    parser.add_argument('-es', '--excluded-file-suffixes', dest='excluded_file_suffixes', action='append', default=[],
+                        help='Filter out unwanted file suffixes (default: None)')
     return parser.parse_args()
 
 def run_sender(args):
     rules = Rules(
         max_clients=args.max_clients,
         max_size=args.max_size,
-        excluded_suffixes=args.excluded_suffixes,
-        excluded_prefixes=args.excluded_prefixes
+        excluded_directories=args.excluded_directories,
+        excluded_files=args.excluded_files,
+        excluded_file_suffixes=args.excluded_file_suffixes
     )
     connection = ServerConnection(args.hostname, args.port)
     if args.password:

@@ -12,13 +12,14 @@ from .utils import read_file, convert_bytes
 
 
 class Rules:
-    def __init__(self, max_clients, excluded_prefixes, excluded_suffixes, max_size):
+    def __init__(self, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size):
         self.__root_directory = "."
         self.__server_system = platform.system()
         self.__max_clients = max_clients
         self.__max_size = max_size
-        self.__excluded_prefixes = excluded_prefixes
-        self.__excluded_suffixes = excluded_suffixes
+        self.__excluded_directories = excluded_directories
+        self.__excluded_files = excluded_files
+        self.__excluded_file_suffixes = excluded_file_suffixes
 
     def root_directory(self):
         return self.__root_directory
@@ -32,47 +33,49 @@ class Rules:
     def max_allowed_size(self):
         return self.__max_size
 
-    def is_valid_size(self, file_path):
-        file_size = os.path.getsize(file_path)
+    def get_excluded_directories(self):
+        return self.__excluded_directories
+
+    def get_excluded_files(self):
+        return self.__excluded_files
+
+    def get_excluded_file_suffixes(self):
+        return self.__excluded_file_suffixes
+
+    def is_valid_directory(self, directory):
+        return all(os.path.basename(directory) != os.path.basename(excluded_dir) for excluded_dir in self.__excluded_directories)
+
+    def __is_valid_size(self, file):
+        file_size = os.path.getsize(file)
         return file_size <= self.__max_size
 
-    def get_excluded_prefixes(self):
-        return self.__excluded_prefixes
+    def __is_valid_file(self, file):
+        return os.path.basename(file) not in self.__excluded_files
 
-    def get_excluded_suffixes(self):
-        return self.__excluded_suffixes
+    def __is_valid_file_suffixes(self, file):
+        return all(not file.endswith(excluded_suffix) for excluded_suffix in self.__excluded_file_suffixes)
 
-    def is_check_startpath_name(self):
-        return True if self.__excluded_prefixes else False
-
-    def is_check_endpath_name(self):
-        return True if self.__excluded_suffixes else False
-
-    def is_valid_startpath_name(self, path):
-        if not self.__excluded_prefixes:
-            return True
-        return all(not os.path.basename(path).startswith(invalid_starting) for invalid_starting in self.__excluded_prefixes)
-
-    def is_valid_endpath_name(self, path): 
-        if not self.__excluded_suffixes:
-            return True
-        return all(not path.endswith(invalid_ending) for invalid_ending in self.__excluded_suffixes)
+    def is_valid_file(self, file):
+        if not self.__is_valid_file(file):
+            return False
+        if not self.__is_valid_file_suffixes(file):
+            return False
+        if not self.__is_valid_size(file):
+            return False
+        return True
 
 class Sender:
     def __init__(self, connection: ServerConnection, rules: Rules):
         self.__connection = connection
         self.__rules = rules
         self.__sending = True
+        self.__sending_files_num = self.__get_sending_files_num(self.__rules.root_directory())
 
     def __sendall_files(self, client, root_directory):
         for path in os.listdir(root_directory):
             relative_path = os.path.join(root_directory, path)
             if os.path.isfile(relative_path):
-                if not self.__rules.is_valid_endpath_name(relative_path):
-                    continue
-                if not self.__rules.is_valid_startpath_name(relative_path):
-                    continue
-                if not self.__rules.is_valid_size(relative_path):
+                if not self.__rules.is_valid_file(relative_path):
                     continue
                 data = {
                     "content_type": TypeContent.FILE,
@@ -81,9 +84,7 @@ class Sender:
                 }
                 self.__connection.send_data(client, data)
             else:
-                if not self.__rules.is_valid_endpath_name(relative_path):
-                    continue
-                if not self.__rules.is_valid_startpath_name(relative_path):
+                if not self.__rules.is_valid_directory(relative_path):
                     continue
                 data = {
                     "content_type": TypeContent.DIRECTORY,
@@ -92,14 +93,20 @@ class Sender:
                 self.__connection.send_data(client, data)
                 self.__sendall_files(client, relative_path)
 
-    def __get_sending_files_num(self):
-        num = 0
-        for dir_path, _, file_names in os.walk(self.__rules.root_directory()):
-            for file_name in file_names:
-                file_path = os.path.join(dir_path, file_name)
-                if os.path.isfile(file_path):
-                    num += 1
-        return num
+    def __get_sending_files(self, root_directory):
+        for path in os.listdir(root_directory):
+            relative_path = os.path.join(root_directory, path)
+            if os.path.isfile(relative_path):
+                if not self.__rules.is_valid_file(relative_path):
+                    continue
+                yield relative_path
+            else:
+                if not self.__rules.is_valid_directory(relative_path):
+                    continue
+                yield from self.__get_sending_files(relative_path)
+
+    def __get_sending_files_num(self, root_directory):
+        return len(list(self.__get_sending_files(root_directory)))
 
     def __send_server_info(self, client):
         self.__connection.send_data(
@@ -107,7 +114,7 @@ class Sender:
             {
                 'content_type': TypeContent.SERVER_INFO,
                 'system': self.__rules.server_system(), # sending server system to track the after directory sign
-                'total_files': self.__get_sending_files_num()
+                'total_files': self.__sending_files_num
             }
         )
 
@@ -138,14 +145,10 @@ class Sender:
         thread.start()
 
     def __show_server_rules(self):
-        logging.info(f'Sending files in: {os.getcwd()}')
         logging.info(f'PID: {os.getpid()}')
+        logging.info(f'Sending {self.__sending_files_num} files in: {os.getcwd()}')
         logging.info(f'Max clients: {self.__rules.max_clients()}')
         logging.info(f'Max file size: {convert_bytes(self.__rules.max_allowed_size())}')
-        if self.__rules.is_check_startpath_name():
-            logging.info(f'Files not starting with {self.__rules.get_excluded_prefixes()}')
-        if self.__rules.is_check_endpath_name():
-            logging.info(f'Files not ending with {self.__rules.get_excluded_suffixes()}')
 
     def run(self):
         self.__show_server_rules()
