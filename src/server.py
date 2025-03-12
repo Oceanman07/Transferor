@@ -259,21 +259,21 @@ class DirSyncSender(ServerConnection):
         self.__send_server_pubic_pem_key(connection)
         requirements = self.__recv_requirements(connection)
 
-        if self.__rules.is_valid_password(requirements['password']):
-            self.__send_symmetric_key_to_client(connection, requirements['public_key'])
-            self.__connections.append(connection)
-            self.__connections_dict[connection] = addr
-            return {
-                'accepted': True,
-                'connection': connection,
-                'address': addr
-            }
-        else:
+        if not self.__rules.is_valid_password(requirements['password']):
             self.send_data(connection, {'accepted': False, 'error': 'Invalid password'}, encrypt=False)
             return {
                 'accepted': False,
                 'address': addr
             }
+
+        self.__send_symmetric_key_to_client(connection, requirements['public_key'])
+        self.__connections.append(connection)
+        self.__connections_dict[connection] = addr
+        return {
+            'accepted': True,
+            'connection': connection,
+            'address': addr
+        }
 
     def __show_server_rules(self):
         logging.info(f'PID: {os.getpid()}')

@@ -3,7 +3,6 @@ import logging
 
 from colorama import Style, Fore
 
-from src.connector import ClientConnection
 from src.server import DirSyncSender, Rules
 from src.client import DirSyncReceiver
 from src.elements import DEFAULT_PORT, DEFAULT_MAX_CLIENTS, DEFAULT_MAX_SIZE
@@ -30,7 +29,7 @@ def parse_args():
                         help='Specify IP address or hostname')
     parser.add_argument('--port', dest='port', type=int, default=DEFAULT_PORT,
                         help=f'Specify the port (default {DEFAULT_PORT})')
-    parser.add_argument('-p', '--password', dest='password', default=None,
+    parser.add_argument('-p', '--password', dest='password', default='None',
                         help='Password for verifying (Optional)')
     parser.add_argument('-mc', '--max-clients', dest='max_clients', type=int, default=DEFAULT_MAX_CLIENTS,
                         help=f'Maximum numbers of recievers (default: {DEFAULT_MAX_CLIENTS})')
@@ -61,14 +60,12 @@ def run_sender(args):
         logging.info('KeyboardInterupt received')
 
 def run_receiver(args):
-    connection = ClientConnection(args.hostname, args.port)
-    connection.login(args.password)
-    receiver = DirSyncReceiver(connection)
+    receiver = DirSyncReceiver((args.hostname, args.port))
+    receiver.login(args.password)
     try:
         receiver.run()
-        connection.close()
     except KeyboardInterrupt:
-        connection.close()
+        receiver.close()
 
 def main():
     config()

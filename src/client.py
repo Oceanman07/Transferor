@@ -88,9 +88,10 @@ class DirSyncReceiver(ClientConnection):
         # First receive the server's public key to protect the password 
         server_public_key = self.__recv_server_public_key()
         data = {
-            'encrypted_password': rsa.encrypt(server_public_key, password.encode() if password else b'None'),
+            'encrypted_password': rsa.encrypt(server_public_key, password.encode()),
             'public_pem_key': rsa.get_public_pem_key()
         }
+        print(data)
         self.send_data(data)
 
     def login(self, password):
@@ -99,7 +100,8 @@ class DirSyncReceiver(ClientConnection):
         server_response = self.recv_data(is_encrypted=False)
         if not server_response["accepted"]:
             logging.info(server_response["error"])
-            return 
+            return
+            exit()
 
         logging.info('>>> Server accepted')
         symmetric_key = self.__decrypt_symmetric_key(server_response['encrypted_symmetric_key'])
