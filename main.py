@@ -41,6 +41,8 @@ def parse_args():
                         help='Filter out unwanted files (default: None)')
     parser.add_argument('-es', '--excluded-file-suffixes', dest='excluded_file_suffixes', action='append', default=[],
                         help='Filter out unwanted file suffixes (default: None)')
+    parser.add_argument('--new', dest='create_new_directory', action='store_true',
+                        help="Create Sender's directory name then saving files, if not files will be saved in current directory")
     args = parser.parse_args()
     check_args(args, parser)
     return args
@@ -70,7 +72,7 @@ def run_sender(args):
         logging.info('KeyboardInterupt received')
 
 def run_receiver(args):
-    receiver = DirSyncReceiver((args.hostname, args.port))
+    receiver = DirSyncReceiver((args.hostname, args.port), args.create_new_directory)
     receiver.login(args.password)
     try:
         receiver.run()

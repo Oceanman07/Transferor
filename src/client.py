@@ -45,9 +45,10 @@ class ClientConnection:
         self.__connection.close()
 
 class DirSyncReceiver(ClientConnection):
-    def __init__(self, address_and_port):
+    def __init__(self, address_and_port, create_new_directory=False):
         super().__init__(address_and_port)
         self.__init_public_and_private_key()
+        self.__create_new_directory = create_new_directory
         self.__server_system = None
         self.__total_receiving_file_nums = 0
 
@@ -117,8 +118,9 @@ class DirSyncReceiver(ClientConnection):
             if data['content_type'] == TypeContent.SERVER_INFO:
                 self.__server_system = data['system']
                 self.__total_receiving_file_nums = data['total_files']
-                root_directory_name = data['root_name']
-                self.__change_dir(root_directory_name)
+                if self.__create_new_directory:
+                    root_directory_name = data['root_name']
+                    self.__change_dir(root_directory_name)
 
             elif data['content_type'] == TypeContent.FILE:
                 self.__write_file(data)
