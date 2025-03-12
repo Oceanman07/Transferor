@@ -1,4 +1,5 @@
 import os
+import random
 from tempfile import gettempdir
 
 from Crypto.Cipher import PKCS1_OAEP
@@ -6,9 +7,9 @@ from Crypto.PublicKey import RSA
 
 from .utils import read_file, write_file
 
-
-_PRIVATE_KEY_PATH = os.path.join(gettempdir(), 'private.pem')
-_PUBLIC_KEY_PATH = os.path.join(gettempdir(), 'public.pem')
+_RANDOM_NUMBER = str(random.randint(1000, 9999))
+_PRIVATE_KEY_PATH = os.path.join(gettempdir(), 'private' + _RANDOM_NUMBER + '.pem')
+_PUBLIC_KEY_PATH = os.path.join(gettempdir(), 'public' + _RANDOM_NUMBER + '.pem')
 
 def generate_public_and_private_key():
     key = RSA.generate(2048)

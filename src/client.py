@@ -91,7 +91,6 @@ class DirSyncReceiver(ClientConnection):
             'encrypted_password': rsa.encrypt(server_public_key, password.encode()),
             'public_pem_key': rsa.get_public_pem_key()
         }
-        print(data)
         self.send_data(data)
 
     def login(self, password):
@@ -100,7 +99,6 @@ class DirSyncReceiver(ClientConnection):
         server_response = self.recv_data(is_encrypted=False)
         if not server_response["accepted"]:
             logging.info(server_response["error"])
-            return
             exit()
 
         logging.info('>>> Server accepted')
