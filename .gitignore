@@ -2,6 +2,7 @@ data_sender/
 document/
 data_receiver/
 data_receiver2/
+images/
 *.txt
 /*.py
 !main.py

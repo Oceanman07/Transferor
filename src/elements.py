@@ -10,6 +10,7 @@ class TypeContent:
     FILE = 'file'
     DIRECTORY = 'dir'
     SERVER_INFO = 'server_info'
+    SUCCESSFUL = 'sent!'
     CLOSE_SIGNAL = 'close'
 
 class System:

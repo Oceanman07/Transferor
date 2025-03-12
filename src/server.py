@@ -1,4 +1,7 @@
 import os
+import socket
+import pickle
+import struct
 import time
 import logging 
 import platform
@@ -6,15 +9,16 @@ import threading
 
 from colorama import Fore
 
-from .connector import ServerConnection
+from . import aes, rsa
 from .elements import TypeContent, AfterDirSign
 from .utils import read_file, convert_bytes
 
 
 class Rules:
-    def __init__(self, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size):
+    def __init__(self, password, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size):
         self.__root_directory = "."
         self.__server_system = platform.system()
+        self.__password = password
         self.__max_clients = max_clients
         self.__max_size = max_size
         self.__excluded_directories = excluded_directories
@@ -23,9 +27,15 @@ class Rules:
 
     def root_directory(self):
         return self.__root_directory
+    
+    def root_directory_name(self):
+        return os.getcwd().split(AfterDirSign.SIGN)[-1]
 
     def server_system(self):
         return self.__server_system
+
+    def password(self):
+        return self.__password
 
     def max_clients(self):
         return self.__max_clients
@@ -33,14 +43,19 @@ class Rules:
     def max_allowed_size(self):
         return self.__max_size
 
-    def get_excluded_directories(self):
+    def excluded_directories(self):
         return self.__excluded_directories
 
-    def get_excluded_files(self):
+    def excluded_files(self):
         return self.__excluded_files
 
-    def get_excluded_file_suffixes(self):
+    def excluded_file_suffixes(self):
         return self.__excluded_file_suffixes
+
+    def is_valid_password(self, password):
+        if not self.__password:
+            return True
+        return password == self.__password
 
     def is_valid_directory(self, directory):
         return all(os.path.basename(directory) != os.path.basename(excluded_dir) for excluded_dir in self.__excluded_directories)
@@ -64,12 +79,65 @@ class Rules:
             return False
         return True
 
-class DirSyncSender:
-    def __init__(self, connection: ServerConnection, rules: Rules):
-        self.__connection = connection
+class ServerConnection:
+    def __init__(self, address_and_port):
+        self.__server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.__set_socket_options()
+        self.__server.bind(address_and_port)
+        self.__symmetric_key = aes.generate_key()
+
+    def __set_socket_options(self):
+        # prevent Address already in use error after server cashing then restarting immediately
+        self.__server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+    def start_listening(self, max_connections):
+        self.__server.listen(max_connections)
+
+    def get_symmetric_key(self):
+        return self.__symmetric_key
+
+    def accept_connection(self):
+        return self.__server.accept()
+
+    def send_data(self, connection, data, encrypt=True):
+        serialized_data = pickle.dumps(data)
+        if encrypt:
+            serialized_data = aes.encrypt(self.__symmetric_key, serialized_data)
+
+        prefix_length = struct.pack("!I", len(serialized_data))
+        connection.sendall(prefix_length + serialized_data)
+
+    def recv_data(self, connection):
+        length_prefix = connection.recv(4)
+        length = struct.unpack("!I", length_prefix)[0]
+
+        data = b""
+        while len(data) < length:
+            chunk = connection.recv(length - len(data))
+            data += chunk
+            del chunk
+
+        return pickle.loads(data)
+
+    def close(self):
+        self.__server.close()
+
+class DirSyncSender(ServerConnection):
+    def __init__(self, address_and_port, rules: Rules):
+        super().__init__(address_and_port)
+        self.__init_public_and_private_keys()
         self.__rules = rules
         self.__sending = True
         self.__sending_files_num = self.__get_sending_files_num(self.__rules.root_directory())
+
+        self.__connections = []
+        self.__connections_dict = {}
+
+    def __init_public_and_private_keys(self):
+        rsa.generate_public_and_private_key()
+
+    def __get_connection_addr(self, connection):
+        return self.__connections_dict[connection]
 
     def __sendall_files(self, client, root_directory):
         for path in os.listdir(root_directory):
@@ -82,7 +150,7 @@ class DirSyncSender:
                     "file_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:]),
                     "file_content": read_file(relative_path)
                 }
-                self.__connection.send_data(client, data)
+                self.send_data(client, data)
             else:
                 if not self.__rules.is_valid_directory(relative_path):
                     continue
@@ -90,7 +158,7 @@ class DirSyncSender:
                     "content_type": TypeContent.DIRECTORY,
                     "dir_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:])
                 }
-                self.__connection.send_data(client, data)
+                self.send_data(client, data)
                 self.__sendall_files(client, relative_path)
 
     def __get_sending_files(self, root_directory):
@@ -109,66 +177,130 @@ class DirSyncSender:
         return len(list(self.__get_sending_files(root_directory)))
 
     def __send_server_info(self, client):
-        self.__connection.send_data(
-            client, 
-            {
-                'content_type': TypeContent.SERVER_INFO,
-                'system': self.__rules.server_system(), # sending server system to track the after directory sign
-                'total_files': self.__sending_files_num
-            }
-        )
+        info = {
+            'content_type': TypeContent.SERVER_INFO,
+            'system': self.__rules.server_system(), # sending server system to track the after directory sign
+            'root_name': self.__rules.root_directory_name(),
+            'total_files': self.__sending_files_num
+        }
+        self.send_data(client, info)
 
-    def __handle(self, client):
-        addr = self.__connection.get_connection_addr(client)
+    def __disconnect(self, connection, status=TypeContent.CLOSE_SIGNAL):
+        self.send_data(connection, {'content_type': status})
+        connection.close()
+
+    def __remove_connection(self, connection):
+        self.__connections.remove(connection)
+        self.__connections_dict.pop(connection)
+
+    def close(self):
+        list(map(self.__disconnect, self.__connections))
+        super().close()
+
+    def __handle_sending_files(self, client):
+        addr = self.__get_connection_addr(client)
         self.__sending = True
         self.__send_server_info(client)
         try:
             self.__sendall_files(client, self.__rules.root_directory())
         except (ConnectionResetError, BrokenPipeError):
             # This exception raises when client suddenly losing connection
-            self.__connection.disconnect(client)
+            # ResetError on Windows, BrokenPipe on Linux and macOS
+            # it means the client socket is not available anymore so just remove (not disconnect)
+            self.__remove_connection(client)
             logging.info(f'{Fore.RED}>>> Lost connection with {addr}')
             self.__sending = False
             return
         except OSError:
             # This exception raises when keyboardinterupt received
+            # when received keyboardInterupt sender will close in main.py 
+            # and in close method it disconnects with all the clients
+            # then there are no client available to send data (this error is caught in sendall_files method)
+            # the error: Bad file descriptor
             self.__sending = False
-            return 
+            return
 
-        self.__connection.send_data(client, TypeContent.CLOSE_SIGNAL)
-        self.__connection.disconnect(client)
+        self.__disconnect(client, status=TypeContent.SUCCESSFUL)
+        self.__remove_connection(client)
         self.__sending = False
         logging.info(f'>>> Successfully sending files to {addr}')
 
-    def __init_handling_thread(self, client):
-        thread = threading.Thread(target=self.__handle, args=(client,))
+    def __init_handle_sending_files_thread(self, client):
+        thread = threading.Thread(target=self.__handle_sending_files, args=(client,))
         thread.start()
+
+    def __send_symmetric_key_to_client(self, connection, client_public_key):
+        encrypted_symmetric_key = rsa.encrypt(client_public_key, self.get_symmetric_key())
+        data = {
+            'accepted': True,
+            'encrypted_symmetric_key': encrypted_symmetric_key
+        }
+        self.send_data(connection, data, encrypt=False)
+
+    def __extract_client_password(self, encrypted_password):
+        private_pem_key = rsa.get_private_pem_key()
+        private_key = rsa.load_private_key(private_pem_key)
+        return rsa.decrypt(private_key, encrypted_password).decode()
+
+    def __recv_requirements(self, connection):
+        requirements = self.recv_data(connection)
+        return {
+            'password': self.__extract_client_password(requirements['encrypted_password']),
+            'public_key': rsa.load_public_key(requirements['public_pem_key'])
+        }
+
+    def __send_server_pubic_pem_key(self, connection):
+        public_pem_key = rsa.get_public_pem_key()
+        self.send_data(connection, public_pem_key, encrypt=False)
+
+    def __handle_login_request(self):
+        connection, addr = self.accept_connection()
+
+        self.__send_server_pubic_pem_key(connection)
+        requirements = self.__recv_requirements(connection)
+
+        if self.__rules.is_valid_password(requirements['password']):
+            self.__send_symmetric_key_to_client(connection, requirements['public_key'])
+            self.__connections.append(connection)
+            self.__connections_dict[connection] = addr
+            return {
+                'accepted': True,
+                'connection': connection,
+                'address': addr
+            }
+        else:
+            self.send_data(connection, {'accepted': False, 'error': 'Invalid password'}, encrypt=False)
+            return {
+                'accepted': False,
+                'address': addr
+            }
 
     def __show_server_rules(self):
         logging.info(f'PID: {os.getpid()}')
         logging.info(f'Sending {self.__sending_files_num} files in: {os.getcwd()}')
+        logging.info(f'Password: {self.__rules.password()}')
         logging.info(f'Max clients: {self.__rules.max_clients()}')
         logging.info(f'Max file size: {convert_bytes(self.__rules.max_allowed_size())}')
-        if self.__rules.get_excluded_directories():
-            logging.info(f'Excluded directories: {self.__rules.get_excluded_directories()}')
-        if self.__rules.get_excluded_files():
-            logging.info(f'Excluded files: {self.__rules.get_excluded_files()}')
-        if self.__rules.get_excluded_file_suffixes():
-            logging.info(f'Excluded file suffixes: {self.__rules.get_excluded_file_suffixes()}')
+        if self.__rules.excluded_directories():
+            logging.info(f'Excluded directories: {self.__rules.excluded_directories()}')
+        if self.__rules.excluded_files():
+            logging.info(f'Excluded files: {self.__rules.excluded_files()}')
+        if self.__rules.excluded_file_suffixes():
+            logging.info(f'Excluded file suffixes: {self.__rules.excluded_file_suffixes()}')
 
     def run(self):
         self.__show_server_rules()
-        self.__connection.start_listening(self.__rules.max_clients())
+        self.start_listening(self.__rules.max_clients())
         logging.info('>>> Start listening for incoming connections')
-        
+
         accepted_clients = 0
         while True:
-            conn = self.__connection.accept_connection()
+            conn = self.__handle_login_request()
             if not conn['accepted']:
                 logging.info(f'>>> Refuse connection to {conn["address"]}')
                 continue
 
-            self.__init_handling_thread(conn['connection'])
+            self.__init_handle_sending_files_thread(conn['connection'])
             logging.info(f'>>> Got a new connection from {conn["address"]}')
 
             accepted_clients += 1

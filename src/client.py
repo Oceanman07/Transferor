@@ -1,19 +1,58 @@
 import os
+import socket
+import pickle
 import struct
 import logging
 
 from colorama import Fore, Style
 
-from .connector import ClientConnection
+from . import aes, rsa
 from .elements import TypeContent, AfterDirSign, System
 from .utils import write_file
 
 
-class DirSyncReceiver:
-    def __init__(self, connection: ClientConnection):
-        self.__connection = connection
+class ClientConnection:
+    def __init__(self, address_and_port):
+        self.__connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.__connection.connect(address_and_port)
+
+        self.__symmetric_key = None
+
+    def init_symmetric_key(self, key):
+        self.__symmetric_key = key
+
+    def send_data(self, data):
+        serialized_data = pickle.dumps(data)
+        prefix_length = struct.pack("!I", len(serialized_data))
+        self.__connection.sendall(prefix_length + serialized_data)
+
+    def recv_data(self, is_encrypted=True):
+        prefix_length = self.__connection.recv(4)
+        length = struct.unpack("!I", prefix_length)[0]
+
+        data = b""
+        while len(data) < length:
+            chunk = self.__connection.recv(length - len(data))
+            data += chunk
+            del chunk
+
+        if is_encrypted:
+            decrypted_data = aes.decrypt(self.__symmetric_key, data)
+            return pickle.loads(decrypted_data)
+        return pickle.loads(data)
+
+    def close(self):
+        self.__connection.close()
+
+class DirSyncReceiver(ClientConnection):
+    def __init__(self, address_and_port):
+        super().__init__(address_and_port)
+        self.__init_public_and_private_key()
         self.__server_system = None
         self.__total_receiving_file_nums = 0
+
+    def __init_public_and_private_key(self):
+        rsa.generate_public_and_private_key()
 
     def __correct_after_directory_sign(self, path):
         # Macos cannot recognize before '\\' is a directory, Windows recognizes '\' is a directory
@@ -26,34 +65,74 @@ class DirSyncReceiver:
             write_file(os.path.join(os.getcwd(), file_name), file_content)
         except OSError:
             # this exception raises when trying to write "Icon\r" (Icon file) from macOS
-            pass
+            logging.info(f'{Fore.RED}>>> Failed to write {file_name}')
 
     def __make_dir(self, data):
         dir_name = self.__correct_after_directory_sign(data['dir_name'])
         os.makedirs(os.path.join(os.getcwd(), dir_name), exist_ok=True)
 
+    def __change_dir(self, directory):
+        os.makedirs(directory, exist_ok=True)
+        os.chdir(directory)
+
+    def __decrypt_symmetric_key(self, encrypted_symmetric_key):
+        private_pem_key = rsa.get_private_pem_key()
+        private_key = rsa.load_private_key(private_pem_key)
+        return rsa.decrypt(private_key, encrypted_symmetric_key)
+
+    def __recv_server_public_key(self):
+        public_pem_key = self.recv_data(is_encrypted=False)
+        return rsa.load_public_key(public_pem_key)
+
+    def __send_requirements(self, password):
+        # First receive the server's public key to protect the password 
+        server_public_key = self.__recv_server_public_key()
+        data = {
+            'encrypted_password': rsa.encrypt(server_public_key, password.encode() if password else b'None'),
+            'public_pem_key': rsa.get_public_pem_key()
+        }
+        self.send_data(data)
+
+    def login(self, password):
+        self.__send_requirements(password)
+
+        server_response = self.recv_data(is_encrypted=False)
+        if not server_response["accepted"]:
+            logging.info(server_response["error"])
+            return 
+
+        logging.info('>>> Server accepted')
+        symmetric_key = self.__decrypt_symmetric_key(server_response['encrypted_symmetric_key'])
+        self.init_symmetric_key(symmetric_key)
+
     def run(self):
         transfered_file_nums = 0
         while True:
             try:
-                data = self.__connection.recv_data()
+                data = self.recv_data()
             except struct.error:
                 logging.info(f'{Fore.RED}>>> Lost connection to server')
                 return
 
-            if data == TypeContent.CLOSE_SIGNAL:
-                break
+            if data['content_type'] == TypeContent.SERVER_INFO:
+                self.__server_system = data['system']
+                self.__total_receiving_file_nums = data['total_files']
+                root_directory_name = data['root_name']
+                self.__change_dir(root_directory_name)
 
-            elif isinstance(data, dict):
-                if data['content_type'] == TypeContent.SERVER_INFO:
-                    self.__server_system = data['system']
-                    self.__total_receiving_file_nums = data['total_files']
+            elif data['content_type'] == TypeContent.FILE:
+                self.__write_file(data)
+                transfered_file_nums += 1
+                logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
 
-                elif data['content_type'] == TypeContent.FILE:
-                    self.__write_file(data)
-                    transfered_file_nums += 1
-                    logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
+            elif data['content_type'] == TypeContent.DIRECTORY:
+                self.__make_dir(data)
 
-                elif data['content_type'] == TypeContent.DIRECTORY:
-                    self.__make_dir(data)
+            elif data['content_type'] == TypeContent.CLOSE_SIGNAL:
+                logging.info('>>> Server is closed')
+                return
+
+            elif data['content_type'] == TypeContent.SUCCESSFUL:
+                logging.info('>>> Succesfully received')
+                return
 
