@@ -73,11 +73,11 @@ class ClientConnection:
 
 
 class ServerConnection:
-    def __init__(self, hostname, ip):
+    def __init__(self, hostname, port):
         self.__init_public_and_private_key()
         self.__server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.__set_socket_options()
-        self.__server.bind((hostname, ip))
+        self.__server.bind((hostname, port))
         self.__password = None
         self.__connections = []
         self.__connections_dict = {}

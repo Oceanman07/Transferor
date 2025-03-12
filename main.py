@@ -4,8 +4,8 @@ import logging
 from colorama import Style, Fore
 
 from src.connector import ServerConnection, ClientConnection
-from src.server import Sender, Rules
-from src.client import Receiver
+from src.server import DirSyncSender, Rules
+from src.client import DirSyncReceiver
 from src.elements import DEFAULT_PORT, DEFAULT_MAX_CLIENTS, DEFAULT_MAX_SIZE
 from src.utils import convert_bytes
 
@@ -55,7 +55,7 @@ def run_sender(args):
     connection = ServerConnection(args.hostname, args.port)
     if args.password:
         connection.set_password(args.password)
-    sender = Sender(connection, rules)
+    sender = DirSyncSender(connection, rules)
     try:
         sender.run()
         connection.close()
@@ -65,7 +65,7 @@ def run_sender(args):
 def run_receiver(args):
     connection = ClientConnection(args.hostname, args.port)
     connection.login(args.password)
-    receiver = Receiver(connection)
+    receiver = DirSyncReceiver(connection)
     try:
         receiver.run()
         connection.close()

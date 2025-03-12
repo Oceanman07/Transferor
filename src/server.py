@@ -64,7 +64,7 @@ class Rules:
             return False
         return True
 
-class Sender:
+class DirSyncSender:
     def __init__(self, connection: ServerConnection, rules: Rules):
         self.__connection = connection
         self.__rules = rules

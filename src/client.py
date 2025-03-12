@@ -9,7 +9,7 @@ from .elements import TypeContent, AfterDirSign, System
 from .utils import write_file
 
 
-class Receiver:
+class DirSyncReceiver:
     def __init__(self, connection: ClientConnection):
         self.__connection = connection
         self.__server_system = None
