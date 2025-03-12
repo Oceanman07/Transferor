@@ -9,7 +9,7 @@ from src.elements import DEFAULT_PORT, DEFAULT_MAX_CLIENTS, DEFAULT_MAX_SIZE
 from src.utils import convert_bytes
 
 
-def config():
+def config_logging():
     logging.basicConfig(
         format=f'{Style.BRIGHT}{Fore.BLUE}%(asctime)s{Fore.RESET} %(message)s{Style.RESET_ALL}',
         style='%',
@@ -41,7 +41,17 @@ def parse_args():
                         help='Filter out unwanted files (default: None)')
     parser.add_argument('-es', '--excluded-file-suffixes', dest='excluded_file_suffixes', action='append', default=[],
                         help='Filter out unwanted file suffixes (default: None)')
-    return parser.parse_args()
+    args = parser.parse_args()
+    check_args(args, parser)
+    return args
+
+def check_args(args, parser):
+    if not args.sender and not args.receiver:
+        parser.error('--sender or --receiver is required')
+    if args.sender and args.receiver:
+        parser.error('run only one mode at the time --sender or --receiver')
+    if not args.hostname:
+        parser.error('hostname is required')
 
 def run_sender(args):
     rules = Rules(
@@ -69,7 +79,7 @@ def run_receiver(args):
         logging.info('KeyboardInterupt received')
 
 def main():
-    config()
+    config_logging()
     args = parse_args()
 
     if args.sender:
