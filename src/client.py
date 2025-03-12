@@ -130,9 +130,11 @@ class DirSyncReceiver(ClientConnection):
 
             elif data['content_type'] == TypeContent.CLOSE_SIGNAL:
                 logging.info('>>> Server is closed')
+                self.close()
                 return
 
             elif data['content_type'] == TypeContent.SUCCESSFUL:
                 logging.info('>>> Succesfully received')
+                self.close()
                 return
 

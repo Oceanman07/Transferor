@@ -66,6 +66,7 @@ def run_receiver(args):
         receiver.run()
     except KeyboardInterrupt:
         receiver.close()
+        logging.info('KeyboardInterupt received')
 
 def main():
     config()
