@@ -21,14 +21,14 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description="The Sender directory is the current directory"
     )
-    parser.add_argument('--sender', dest='sender', action='store_true', 
-                        help='Run the program in sender mode (server)')
-    parser.add_argument('--receiver', dest='receiver', action='store_true', 
-                        help='un the program in receiver mode (client)')
-    parser.add_argument('--host', dest='hostname', 
-                        help='Specify IP address or hostname')
+    parser.add_argument('-s', '--sender', dest='sender', action='store_true',
+                        help='Run in Sender mode')
+    parser.add_argument('-r', '--receiver', dest='receiver', action='store_true',
+                        help='Run in Receiver mode')
+    parser.add_argument('--host', dest='hostname',
+                        help="Specify the Sender's IP address or hostname")
     parser.add_argument('--port', dest='port', type=int, default=DEFAULT_PORT,
-                        help=f'Specify the port (default {DEFAULT_PORT})')
+                        help=f'Specify the port (default: {DEFAULT_PORT})')
     parser.add_argument('-p', '--password', dest='password', default='None',
                         help='Password for verifying (Optional)')
     parser.add_argument('-mc', '--max-clients', dest='max_clients', type=int, default=DEFAULT_MAX_CLIENTS,
@@ -53,7 +53,7 @@ def check_args(args, parser):
     if args.sender and args.receiver:
         parser.error('run only one mode at the time --sender or --receiver')
     if not args.hostname:
-        parser.error('hostname is required')
+        parser.error('--hostname is required')
 
 def run_sender(args):
     rules = Rules(
