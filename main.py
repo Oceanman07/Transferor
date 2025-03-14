@@ -54,6 +54,8 @@ def check_args(args, parser):
         parser.error('run only one mode at the time --sender or --receiver')
     if not args.hostname:
         parser.error('--hostname is required')
+    if args.create_new_directory and args.sender:
+        parser.error('cannot run Sender mode with --new argument')
 
 def run_sender(args):
     rules = Rules(
