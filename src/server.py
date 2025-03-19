@@ -161,20 +161,19 @@ class DirSyncSender(ServerConnection):
                 self.send_data(client, data)
                 self.__sendall_files(client, relative_path)
 
-    def __get_sending_files(self, root_directory):
+    def __get_sending_files_num(self, root_directory, current_files=0):
         for path in os.listdir(root_directory):
             relative_path = os.path.join(root_directory, path)
             if os.path.isfile(relative_path):
                 if not self.__rules.is_valid_file(relative_path):
                     continue
-                yield relative_path
+                current_files += 1
             else:
                 if not self.__rules.is_valid_directory(relative_path):
                     continue
-                yield from self.__get_sending_files(relative_path)
+                current_files += self.__get_sending_files_num(relative_path, 0)
 
-    def __get_sending_files_num(self, root_directory):
-        return len(list(self.__get_sending_files(root_directory)))
+        return current_files
 
     def __send_server_info(self, client):
         info = {
