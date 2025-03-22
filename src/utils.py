@@ -3,7 +3,7 @@ import random
 
 
 def convert_bytes(size):
-    for i in ["bytes", "KB", "MB", "GB"]:
+    for i in ["bytes", "KB", "MB", "GB", "TB"]:
         if size < 1024:
             return f'{size} {i}'
         size = size // 1024
