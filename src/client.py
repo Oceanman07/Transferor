@@ -51,6 +51,7 @@ class DirSyncReceiver(ClientConnection):
         self.__create_new_directory = create_new_directory
         self.__server_system = None
         self.__total_receiving_file_nums = 0
+        self.__writting_large_file = False
 
     def __init_public_and_private_key(self):
         rsa.generate_public_and_private_key()
@@ -62,7 +63,7 @@ class DirSyncReceiver(ClientConnection):
     def __write_file(self, data, large_file=False):
         file_name = self.__correct_after_directory_sign(data['file_name'])
         file_content = data['file_content'] if not large_file else data['chunk']
-        mode = 'wb' if not large_file else 'ab'
+        mode = 'ab' if large_file and self.__writting_large_file else 'wb'
         try:
             write_file(os.path.join(os.getcwd(), file_name), file_content, mode=mode)
         except OSError:
@@ -130,10 +131,12 @@ class DirSyncReceiver(ClientConnection):
                     logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
                 else:
                     if data['done']:
+                        self.__writting_large_file = False
                         transfered_file_nums += 1
                         logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
                     else:
                         self.__write_file(data, large_file=True)
+                        self.__writting_large_file = True
 
             elif data['content_type'] == TypeContent.DIRECTORY:
                 self.__make_dir(data)
