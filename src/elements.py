@@ -1,9 +1,11 @@
 import platform
 
+_1_MB = 1024 * 1024
 
 DEFAULT_PORT = 50000
 DEFAULT_MAX_CLIENTS = 1
-DEFAULT_MAX_SIZE = 50 * 1024 * 1024
+DEFAULT_MAX_SIZE = 50 * _1_MB
+LARGE_FILE_SIZE = 7 * _1_MB
 
 
 class TypeContent:

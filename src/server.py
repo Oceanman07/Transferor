@@ -10,7 +10,7 @@ import threading
 from colorama import Fore
 
 from . import aes, rsa
-from .elements import TypeContent, AfterDirSign
+from .elements import TypeContent, AfterDirSign, LARGE_FILE_SIZE
 from .utils import read_file, convert_bytes
 
 
@@ -99,13 +99,35 @@ class ServerConnection:
     def accept_connection(self):
         return self.__server.accept()
 
-    def send_data(self, connection, data, encrypt=True):
+    def __pack_data(self, data, encrypt=True):
         serialized_data = pickle.dumps(data)
         if encrypt:
             serialized_data = aes.encrypt(self.__symmetric_key, serialized_data)
+        length_prefix = struct.pack("!I", len(serialized_data))
+        return length_prefix + serialized_data
 
-        prefix_length = struct.pack("!I", len(serialized_data))
-        connection.sendall(prefix_length + serialized_data)
+    def send_data(self, connection, data, encrypt=True):
+        if not data['is_large_file']:
+            packed_data = self.__pack_data(data, encrypt=encrypt)
+            connection.sendall(packed_data)
+        else:
+            file_content_size = len(data["file_content"])
+            data_sent_length = 0
+            data_send = {
+                'content_type': TypeContent.FILE,
+                'is_large_file': True,
+                'done': False,
+                'file_name': data['file_name']
+            }
+            while data_sent_length < file_content_size:
+                chunk = data["file_content"][data_sent_length : data_sent_length + LARGE_FILE_SIZE]
+                data_sent_length += len(chunk)
+                data_send['chunk'] = chunk
+                connection.sendall(self.__pack_data(data_send))
+
+            data_send.pop('chunk')
+            data_send['done'] = True
+            connection.sendall(self.__pack_data(data_send))
 
     def recv_data(self, connection):
         length_prefix = connection.recv(4)
@@ -145,10 +167,12 @@ class DirSyncSender(ServerConnection):
             if os.path.isfile(relative_path):
                 if not self.__rules.is_valid_file(relative_path):
                     continue
+                file_content = read_file(relative_path)
                 data = {
                     "content_type": TypeContent.FILE,
+                    "is_large_file": False if len(file_content) < LARGE_FILE_SIZE else True,
                     "file_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:]),
-                    "file_content": read_file(relative_path)
+                    "file_content": file_content
                 }
                 self.send_data(client, data)
             else:
@@ -156,6 +180,7 @@ class DirSyncSender(ServerConnection):
                     continue
                 data = {
                     "content_type": TypeContent.DIRECTORY,
+                    "is_large_file": False,
                     "dir_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:])
                 }
                 self.send_data(client, data)
@@ -178,6 +203,7 @@ class DirSyncSender(ServerConnection):
     def __send_server_info(self, client):
         info = {
             'content_type': TypeContent.SERVER_INFO,
+            'is_large_file': False,
             'system': self.__rules.server_system(), # sending server system to track the after directory sign
             'root_name': self.__rules.root_directory_name(),
             'total_files': self.__sending_files_num
@@ -185,7 +211,7 @@ class DirSyncSender(ServerConnection):
         self.send_data(client, info)
 
     def __disconnect(self, connection, status=TypeContent.CLOSE_SIGNAL):
-        self.send_data(connection, {'content_type': status})
+        self.send_data(connection, {'content_type': status, 'is_large_file': False})
         connection.close()
 
     def __remove_connection(self, connection):
@@ -232,6 +258,7 @@ class DirSyncSender(ServerConnection):
         encrypted_symmetric_key = rsa.encrypt(client_public_key, self.get_symmetric_key())
         data = {
             'accepted': True,
+            'is_large_file': False,
             'encrypted_symmetric_key': encrypted_symmetric_key
         }
         self.send_data(connection, data, encrypt=False)
@@ -250,7 +277,11 @@ class DirSyncSender(ServerConnection):
 
     def __send_server_pubic_pem_key(self, connection):
         public_pem_key = rsa.get_public_pem_key()
-        self.send_data(connection, public_pem_key, encrypt=False)
+        data = {
+            'is_large_file': False,
+            'public_pem_key': public_pem_key
+        }
+        self.send_data(connection, data, encrypt=False)
 
     def __handle_login_request(self):
         connection, addr = self.accept_connection()
@@ -259,7 +290,12 @@ class DirSyncSender(ServerConnection):
         requirements = self.__recv_requirements(connection)
 
         if not self.__rules.is_valid_password(requirements['password']):
-            self.send_data(connection, {'accepted': False, 'error': 'Invalid password'}, encrypt=False)
+            response = {
+                'accepted': False,
+                'is_large_file': False,
+                'error': 'Invalid password'
+            }
+            self.send_data(connection, response, encrypt=False)
             return {
                 'accepted': False,
                 'address': addr

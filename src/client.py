@@ -59,11 +59,12 @@ class DirSyncReceiver(ClientConnection):
         # Macos cannot recognize before '\\' is a directory, Windows recognizes '\' is a directory
         return path.replace(AfterDirSign.WINDOWS, AfterDirSign.UNIX) if self.__server_system == System.WINDOWS else path
 
-    def __write_file(self, data):
+    def __write_file(self, data, large_file=False):
         file_name = self.__correct_after_directory_sign(data['file_name'])
-        file_content = data['file_content']
+        file_content = data['file_content'] if not large_file else data['chunk']
+        mode = 'wb' if not large_file else 'ab'
         try:
-            write_file(os.path.join(os.getcwd(), file_name), file_content)
+            write_file(os.path.join(os.getcwd(), file_name), file_content, mode=mode)
         except OSError:
             # this exception raises when trying to write "Icon\r" (Icon file) from macOS
             logging.info(f'{Fore.RED}>>> Failed to write {file_name}')
@@ -82,8 +83,8 @@ class DirSyncReceiver(ClientConnection):
         return rsa.decrypt(private_key, encrypted_symmetric_key)
 
     def __recv_server_public_key(self):
-        public_pem_key = self.recv_data(is_encrypted=False)
-        return rsa.load_public_key(public_pem_key)
+        data = self.recv_data(is_encrypted=False)
+        return rsa.load_public_key(data['public_pem_key'])
 
     def __send_requirements(self, password):
         # First receive the server's public key to protect the password 
@@ -123,9 +124,16 @@ class DirSyncReceiver(ClientConnection):
                     self.__change_dir(root_directory_name)
 
             elif data['content_type'] == TypeContent.FILE:
-                self.__write_file(data)
-                transfered_file_nums += 1
-                logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
+                if not data['is_large_file']:
+                    self.__write_file(data)
+                    transfered_file_nums += 1
+                    logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
+                else:
+                    if data['done']:
+                        transfered_file_nums += 1
+                        logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
+                    else:
+                        self.__write_file(data, large_file=True)
 
             elif data['content_type'] == TypeContent.DIRECTORY:
                 self.__make_dir(data)
