@@ -78,6 +78,7 @@ def run_receiver(args):
     receiver.login(args.password)
     try:
         receiver.run()
+        receiver.close()
     except KeyboardInterrupt:
         receiver.close()
         logging.info('KeyboardInterupt received')
