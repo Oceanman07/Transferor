@@ -117,13 +117,17 @@ class ServerConnection:
                 'content_type': TypeContent.FILE,
                 'is_large_file': True,
                 'done': False,
-                'file_name': data['file_name']
+                'file_name': data['file_name'],
+                'file_size': data['file_size']
             }
             while data_sent_length < file_content_size:
                 chunk = data["file_content"][data_sent_length : data_sent_length + LARGE_FILE_SIZE]
-                data_sent_length += len(chunk)
+                chunk_size = len(chunk)
                 data_send['chunk'] = chunk
+                data_send['chunk_size'] = chunk_size
                 connection.sendall(self.__pack_data(data_send))
+
+                data_sent_length += chunk_size
 
             data_send.pop('chunk')
             data_send['done'] = True
@@ -168,11 +172,13 @@ class DirSyncSender(ServerConnection):
                 if not self.__rules.is_valid_file(relative_path):
                     continue
                 file_content = read_file(relative_path)
+                file_size = len(file_content)
                 data = {
                     "content_type": TypeContent.FILE,
-                    "is_large_file": False if len(file_content) < LARGE_FILE_SIZE else True,
+                    "is_large_file": False if file_size < LARGE_FILE_SIZE else True,
                     "file_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:]),
-                    "file_content": file_content
+                    "file_content": file_content,
+                    "file_size": file_size
                 }
                 self.send_data(client, data)
             else:

@@ -5,8 +5,8 @@ import random
 def convert_bytes(size):
     for i in ["bytes", "KB", "MB", "GB", "TB"]:
         if size < 1024:
-            return f'{size} {i}'
-        size = size // 1024
+            return f'{size:.2f} {i}'
+        size = size / 1024
 
 def get_path_name(path):
     return os.path.basename(path)

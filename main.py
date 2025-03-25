@@ -13,7 +13,7 @@ def config_logging():
     logging.basicConfig(
         format=f'{Style.BRIGHT}{Fore.BLUE}%(asctime)s{Fore.RESET} %(message)s{Style.RESET_ALL}',
         style='%',
-        datefmt="%Y-%m-%d %H:%M:%S",
+        datefmt="%d-%m-%Y %H:%M:%S",
         level=logging.INFO
     )
 

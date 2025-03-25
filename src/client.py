@@ -8,7 +8,7 @@ from colorama import Fore, Style
 
 from . import aes, rsa
 from .elements import TypeContent, AfterDirSign, System
-from .utils import write_file
+from .utils import convert_bytes, write_file
 
 
 class ClientConnection:
@@ -52,6 +52,7 @@ class DirSyncReceiver(ClientConnection):
         self.__server_system = None
         self.__total_receiving_file_nums = 0
         self.__writting_large_file = False
+        self.__current_large_file_size = 0
 
     def __init_public_and_private_key(self):
         rsa.generate_public_and_private_key()
@@ -128,15 +129,18 @@ class DirSyncReceiver(ClientConnection):
                 if not data['is_large_file']:
                     self.__write_file(data)
                     transfered_file_nums += 1
-                    logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
+                    logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}: {convert_bytes(data["file_size"])}')
                 else:
                     if data['done']:
                         self.__writting_large_file = False
+                        self.__current_large_file_size = 0
                         transfered_file_nums += 1
-                        logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}')
+                        logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}: {convert_bytes(data["file_size"])}')
                     else:
-                        self.__write_file(data, large_file=True)
                         self.__writting_large_file = True
+                        self.__write_file(data, large_file=True)
+                        self.__current_large_file_size += data['chunk_size']
+                        logging.info(f'{Fore.CYAN}Transfering{" " * (8 + 2 * len(str(self.__total_receiving_file_nums)))}{Style.RESET_ALL}{data["file_name"]}: {convert_bytes(self.__current_large_file_size)}/{convert_bytes(data["file_size"])}')
 
             elif data['content_type'] == TypeContent.DIRECTORY:
                 self.__make_dir(data)
