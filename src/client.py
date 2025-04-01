@@ -14,7 +14,10 @@ from .utils import convert_bytes, write_file
 class ClientConnection:
     def __init__(self, address_and_port):
         self.__connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.__connection.connect(address_and_port)
+        try:
+            self.__connection.connect(address_and_port)
+        except ConnectionRefusedError:
+            raise Exception('Server is not available')
 
         self.__symmetric_key = None
 

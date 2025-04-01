@@ -70,27 +70,31 @@ def run_sender(args):
     try:
         sender.run()
     except KeyboardInterrupt:
-        sender.close()
         logging.info('KeyboardInterupt received')
+    finally:
+        sender.close()
 
 def run_receiver(args):
     receiver = DirSyncReceiver((args.hostname, args.port), args.create_new_directory)
     receiver.login(args.password)
     try:
         receiver.run()
-        receiver.close()
     except KeyboardInterrupt:
-        receiver.close()
         logging.info('KeyboardInterupt received')
+    finally:
+        receiver.close()
 
 def main():
     config_logging()
     args = parse_args()
 
-    if args.sender:
-        run_sender(args)
-    elif args.receiver:
-        run_receiver(args)
+    try:
+        if args.sender:
+            run_sender(args)
+        elif args.receiver:
+            run_receiver(args)
+    except Exception as e:
+        logging.info(e)
 
 if __name__ == '__main__':
     main()
