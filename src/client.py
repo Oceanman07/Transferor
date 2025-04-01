@@ -7,7 +7,7 @@ import logging
 from colorama import Fore, Style
 
 from . import aes, rsa
-from .elements import TypeContent, AfterDirSign, System
+from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, TypeContent, AfterDirSign, System
 from .utils import convert_bytes, write_file
 
 
@@ -23,18 +23,17 @@ class ClientConnection:
 
     def send_data(self, data):
         serialized_data = pickle.dumps(data)
-        prefix_length = struct.pack("!I", len(serialized_data))
+        prefix_length = struct.pack(STRUCT_FORMAT, len(serialized_data))
         self.__connection.sendall(prefix_length + serialized_data)
 
     def recv_data(self, is_encrypted=True):
-        prefix_length = self.__connection.recv(4)
-        length = struct.unpack("!I", prefix_length)[0]
+        prefix_length = self.__connection.recv(STRUCT_PACKED_LENGTH)
+        length = struct.unpack(STRUCT_FORMAT, prefix_length)[0]
 
         data = b""
         while len(data) < length:
             chunk = self.__connection.recv(length - len(data))
             data += chunk
-            del chunk
 
         if is_encrypted:
             decrypted_data = aes.decrypt(self.__symmetric_key, data)

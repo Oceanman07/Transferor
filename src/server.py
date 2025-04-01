@@ -10,7 +10,7 @@ import threading
 from colorama import Fore
 
 from . import aes, rsa
-from .elements import TypeContent, AfterDirSign, LARGE_FILE_SIZE
+from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, TypeContent, AfterDirSign, LARGE_FILE_SIZE
 from .utils import read_file, convert_bytes
 
 
@@ -27,7 +27,7 @@ class Rules:
 
     def root_directory(self):
         return self.__root_directory
-    
+
     def root_directory_name(self):
         return os.getcwd().split(AfterDirSign.SIGN)[-1]
 
@@ -103,7 +103,7 @@ class ServerConnection:
         serialized_data = pickle.dumps(data)
         if encrypt:
             serialized_data = aes.encrypt(self.__symmetric_key, serialized_data)
-        length_prefix = struct.pack("!I", len(serialized_data))
+        length_prefix = struct.pack(STRUCT_FORMAT, len(serialized_data))
         return length_prefix + serialized_data
 
     def send_data(self, connection, data, encrypt=True):
@@ -134,8 +134,8 @@ class ServerConnection:
             connection.sendall(self.__pack_data(data_send))
 
     def recv_data(self, connection):
-        length_prefix = connection.recv(4)
-        length = struct.unpack("!I", length_prefix)[0]
+        length_prefix = connection.recv(STRUCT_PACKED_LENGTH)
+        length = struct.unpack(STRUCT_FORMAT, length_prefix)[0]
 
         data = b""
         while len(data) < length:
