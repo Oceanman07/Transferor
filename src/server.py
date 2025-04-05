@@ -167,6 +167,7 @@ class DirSyncSender(ServerConnection):
         self.__connections = []
         self.__connections_dict = {}
         self.__sendings_status = {}
+        self.__reached_max_allow_clients = False
 
     def __init_public_and_private_keys(self):
         rsa.generate_public_and_private_key()
@@ -303,21 +304,45 @@ class DirSyncSender(ServerConnection):
         }
         self.send_data(connection, data, encrypt=False)
 
+    def __refuse_connection(self, connection, error="error"):
+        response = {
+            'accepted': False,
+            'is_large_file': False,
+            'error': error
+        }
+        self.send_data(connection, response, encrypt=False)
+
     def __handle_login_request(self):
-        connection, addr = self.accept_connection()
+        try:
+            connection, addr = self.accept_connection()
+        except ConnectionAbortedError:
+            # This exception raises when reaching max clients
+            # which exits the program when succesfully sent files to all the clients
+            # before exiting it close the server in the parent class
+            # so the server cannot wait to accept a new connection 
+            # the error: [Errno 53] Software caused connection abort
+            return {
+                'accepted': False,
+                'exit': True,
+            }
 
         self.__send_server_pubic_pem_key(connection)
         requirements = self.__recv_requirements(connection)
 
-        if not self.__rules.is_valid_password(requirements['password']):
-            response = {
-                'accepted': False,
-                'is_large_file': False,
-                'error': 'Invalid password'
-            }
-            self.send_data(connection, response, encrypt=False)
+        # Refuse to join <= Reaching max allowed clients
+        if self.__reached_max_allow_clients:
+            self.__refuse_connection(connection, error="Max clients reached")
             return {
                 'accepted': False,
+                'exit': False,
+                'address': addr
+            }
+        # Refuse to join <= Wrong password
+        if not self.__rules.is_valid_password(requirements['password']):
+            self.__refuse_connection(connection, error="Invalid password")
+            return {
+                'accepted': False,
+                'exit': False,
                 'address': addr
             }
 
@@ -344,6 +369,13 @@ class DirSyncSender(ServerConnection):
         if self.__rules.excluded_file_suffixes:
             logging.info(f'Excluded file suffixes: {self.__rules.excluded_file_suffixes}')
 
+    def __exit_when_done(self):
+        while True:
+            if self.__is_done():
+                super().close()
+                exit()
+            time.sleep(1)
+
     def run(self):
         self.__show_server_rules()
         self.start_listening(self.__rules.max_clients)
@@ -353,16 +385,16 @@ class DirSyncSender(ServerConnection):
         while True:
             conn = self.__handle_login_request()
             if not conn['accepted']:
-                logging.info(f'>>> Refuse connection to {conn["address"]}')
-                continue
+                if conn['exit']:
+                    return
+                logging.info(f'>>> {Fore.RED}Refuse connection to {conn["address"]}')
+            else:
+                self.__init_handle_sending_files_thread(conn['connection'])
+                logging.info(f'>>> Sending files to {conn["address"]}')
 
-            self.__init_handle_sending_files_thread(conn['connection'])
-            logging.info(f'>>> Sending files to {conn["address"]}')
-
-            accepted_clients += 1
-            if accepted_clients == self.__rules.max_clients:
-                while True:
-                    if self.__is_done():
-                        return
-                    time.sleep(1)
+                accepted_clients += 1
+                if accepted_clients == self.__rules.max_clients:
+                    self.__reached_max_allow_clients = True
+                    exit_thread = threading.Thread(target=self.__exit_when_done)
+                    exit_thread.start()
 
