@@ -4,6 +4,7 @@ video/
 single_file/
 data_receiver/
 data_receiver2/
+data_receiver3/
 images/
 *.txt
 /*.py

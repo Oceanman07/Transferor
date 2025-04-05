@@ -25,30 +25,39 @@ class Rules:
         self.__excluded_files = excluded_files
         self.__excluded_file_suffixes = excluded_file_suffixes
 
+    @property
     def root_directory(self):
         return self.__root_directory
 
+    @property
     def root_directory_name(self):
         return os.getcwd().split(AfterDirSign.SIGN)[-1]
 
+    @property
     def server_system(self):
         return self.__server_system
 
+    @property
     def password(self):
         return self.__password
 
+    @property
     def max_clients(self):
         return self.__max_clients
 
+    @property
     def max_allowed_size(self):
         return self.__max_size
 
+    @property
     def excluded_directories(self):
         return self.__excluded_directories
 
+    @property
     def excluded_files(self):
         return self.__excluded_files
 
+    @property
     def excluded_file_suffixes(self):
         return self.__excluded_file_suffixes
 
@@ -64,14 +73,14 @@ class Rules:
         file_size = os.path.getsize(file)
         return file_size <= self.__max_size
 
-    def __is_valid_file(self, file):
+    def __is_valid_filename(self, file):
         return os.path.basename(file) not in self.__excluded_files
 
     def __is_valid_file_suffixes(self, file):
         return all(not file.endswith(excluded_suffix) for excluded_suffix in self.__excluded_file_suffixes)
 
     def is_valid_file(self, file):
-        if not self.__is_valid_file(file):
+        if not self.__is_valid_filename(file):
             return False
         if not self.__is_valid_file_suffixes(file):
             return False
@@ -153,17 +162,41 @@ class DirSyncSender(ServerConnection):
         super().__init__(address_and_port)
         self.__init_public_and_private_keys()
         self.__rules = rules
-        self.__sending = True
-        self.__sending_files_num = self.__get_sending_files_num(self.__rules.root_directory())
+        self.__sending_files_num = self.__get_sending_files_num(self.__rules.root_directory)
 
         self.__connections = []
         self.__connections_dict = {}
+        self.__sendings_status = {}
 
     def __init_public_and_private_keys(self):
         rsa.generate_public_and_private_key()
 
+    def __get_sending_files_num(self, root_directory, current_files=0):
+        for path in os.listdir(root_directory):
+            relative_path = os.path.join(root_directory, path)
+            if os.path.isfile(relative_path):
+                if not self.__rules.is_valid_file(relative_path):
+                    continue
+                current_files += 1
+            else:
+                if not self.__rules.is_valid_directory(relative_path):
+                    continue
+                current_files += self.__get_sending_files_num(relative_path, 0)
+
+        return current_files
+
     def __get_connection_addr(self, connection):
         return self.__connections_dict[connection]
+
+    def __send_server_info(self, client):
+        info = {
+            'content_type': TypeContent.SERVER_INFO,
+            'is_large_file': False,
+            'system': self.__rules.server_system, # sending server system to track the after directory sign
+            'root_name': self.__rules.root_directory_name,
+            'total_files': self.__sending_files_num
+        }
+        self.send_data(client, info)
 
     def __sendall_files(self, client, root_directory):
         for path in os.listdir(root_directory):
@@ -192,30 +225,6 @@ class DirSyncSender(ServerConnection):
                 self.send_data(client, data)
                 self.__sendall_files(client, relative_path)
 
-    def __get_sending_files_num(self, root_directory, current_files=0):
-        for path in os.listdir(root_directory):
-            relative_path = os.path.join(root_directory, path)
-            if os.path.isfile(relative_path):
-                if not self.__rules.is_valid_file(relative_path):
-                    continue
-                current_files += 1
-            else:
-                if not self.__rules.is_valid_directory(relative_path):
-                    continue
-                current_files += self.__get_sending_files_num(relative_path, 0)
-
-        return current_files
-
-    def __send_server_info(self, client):
-        info = {
-            'content_type': TypeContent.SERVER_INFO,
-            'is_large_file': False,
-            'system': self.__rules.server_system(), # sending server system to track the after directory sign
-            'root_name': self.__rules.root_directory_name(),
-            'total_files': self.__sending_files_num
-        }
-        self.send_data(client, info)
-
     def __disconnect(self, connection, status=TypeContent.CLOSE_SIGNAL):
         self.send_data(connection, {'content_type': status, 'is_large_file': False})
         connection.close()
@@ -228,19 +237,24 @@ class DirSyncSender(ServerConnection):
         list(map(self.__disconnect, self.__connections))
         super().close()
 
+    def __is_done(self):
+        # This method only is only called, after reaching the max client
+        # which means there's no part of the program modifying the SIZE of self.__sendings_status
+        # so there's no need to use GIL
+        return all(list(map(lambda conn: self.__sendings_status[conn], self.__connections)))
+
     def __handle_sending_files(self, client):
         addr = self.__get_connection_addr(client)
-        self.__sending = True
         self.__send_server_info(client)
         try:
-            self.__sendall_files(client, self.__rules.root_directory())
+            self.__sendall_files(client, self.__rules.root_directory)
         except (ConnectionResetError, BrokenPipeError):
             # This exception raises when client suddenly losing connection
             # ResetError on Windows, BrokenPipe on Linux and macOS
             # it means the client socket is not available anymore so just remove (not disconnect)
             self.__remove_connection(client)
             logging.info(f'{Fore.RED}>>> Lost connection with {addr}')
-            self.__sending = False
+            self.__sendings_status[client] = True
             return
         except OSError:
             # This exception raises when keyboardinterupt received
@@ -248,13 +262,13 @@ class DirSyncSender(ServerConnection):
             # and in close method it disconnects with all the clients
             # then there are no client available to send data (this error is caught in sendall_files method)
             # the error: Bad file descriptor
-            self.__sending = False
+            self.__sendings_status[client] = True
             return
 
+        self.__sendings_status[client] = True
         self.__disconnect(client, status=TypeContent.SUCCESSFUL)
         self.__remove_connection(client)
-        self.__sending = False
-        logging.info(f'>>> Successfully sending files to {addr}')
+        logging.info(f'>>> Successfully sent files to {addr}')
 
     def __init_handle_sending_files_thread(self, client):
         thread = threading.Thread(target=self.__handle_sending_files, args=(client,))
@@ -310,6 +324,7 @@ class DirSyncSender(ServerConnection):
         self.__send_symmetric_key_to_client(connection, requirements['public_key'])
         self.__connections.append(connection)
         self.__connections_dict[connection] = addr
+        self.__sendings_status[connection] = False
         return {
             'accepted': True,
             'connection': connection,
@@ -319,19 +334,19 @@ class DirSyncSender(ServerConnection):
     def __show_server_rules(self):
         logging.info(f'PID: {os.getpid()}')
         logging.info(f'Sending {self.__sending_files_num} files in: {os.getcwd()}')
-        logging.info(f'Password: {self.__rules.password()}')
-        logging.info(f'Max clients: {self.__rules.max_clients()}')
-        logging.info(f'Max file size: {convert_bytes(self.__rules.max_allowed_size())}')
-        if self.__rules.excluded_directories():
-            logging.info(f'Excluded directories: {self.__rules.excluded_directories()}')
-        if self.__rules.excluded_files():
-            logging.info(f'Excluded files: {self.__rules.excluded_files()}')
-        if self.__rules.excluded_file_suffixes():
-            logging.info(f'Excluded file suffixes: {self.__rules.excluded_file_suffixes()}')
+        logging.info(f'Password: {self.__rules.password}')
+        logging.info(f'Max clients: {self.__rules.max_clients}')
+        logging.info(f'Max file size: {convert_bytes(self.__rules.max_allowed_size)}')
+        if self.__rules.excluded_directories:
+            logging.info(f'Excluded directories: {self.__rules.excluded_directories}')
+        if self.__rules.excluded_files:
+            logging.info(f'Excluded files: {self.__rules.excluded_files}')
+        if self.__rules.excluded_file_suffixes:
+            logging.info(f'Excluded file suffixes: {self.__rules.excluded_file_suffixes}')
 
     def run(self):
         self.__show_server_rules()
-        self.start_listening(self.__rules.max_clients())
+        self.start_listening(self.__rules.max_clients)
         logging.info('>>> Start listening for incoming connections')
 
         accepted_clients = 0
@@ -342,12 +357,12 @@ class DirSyncSender(ServerConnection):
                 continue
 
             self.__init_handle_sending_files_thread(conn['connection'])
-            logging.info(f'>>> Got a new connection from {conn["address"]}')
+            logging.info(f'>>> Sending files to {conn["address"]}')
 
             accepted_clients += 1
-            if accepted_clients == self.__rules.max_clients():
+            if accepted_clients == self.__rules.max_clients:
                 while True:
-                    if not self.__sending:
+                    if self.__is_done():
                         return
                     time.sleep(1)
 
