@@ -99,8 +99,8 @@ class ServerConnection:
         # prevent Address already in use error after server cashing then restarting immediately
         self.__server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
-    def start_listening(self, max_connections):
-        self.__server.listen(max_connections)
+    def start_listening(self, backlog=10):
+        self.__server.listen(backlog)
 
     def get_symmetric_key(self):
         return self.__symmetric_key
@@ -378,7 +378,7 @@ class DirSyncSender(ServerConnection):
 
     def run(self):
         self.__show_server_rules()
-        self.start_listening(self.__rules.max_clients)
+        self.start_listening()
         logging.info('>>> Start listening for incoming connections')
 
         accepted_clients = 0
