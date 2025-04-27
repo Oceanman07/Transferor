@@ -162,7 +162,7 @@ class DirSyncSender(ServerConnection):
         super().__init__(address_and_port)
         self.__init_public_and_private_keys()
         self.__rules = rules
-        self.__sending_files_num = self.__get_sending_files_num(self.__rules.root_directory)
+        self.__sending_files_num, self.__sending_files_size = self.__get_sending_files_info(self.__rules.root_directory)
 
         self.__connections = []
         self.__connections_dict = {}
@@ -172,19 +172,22 @@ class DirSyncSender(ServerConnection):
     def __init_public_and_private_keys(self):
         rsa.generate_public_and_private_key()
 
-    def __get_sending_files_num(self, root_directory, current_files=0):
+    def __get_sending_files_info(self, root_directory, current_files_num=0, total_size=0):
         for path in os.listdir(root_directory):
             relative_path = os.path.join(root_directory, path)
             if os.path.isfile(relative_path):
                 if not self.__rules.is_valid_file(relative_path):
                     continue
-                current_files += 1
+                current_files_num += 1
+                total_size += os.path.getsize(relative_path)
             else:
                 if not self.__rules.is_valid_directory(relative_path):
                     continue
-                current_files += self.__get_sending_files_num(relative_path, 0)
+                files_num, size = self.__get_sending_files_info(relative_path, 0)
+                current_files_num += files_num
+                total_size += size
 
-        return current_files
+        return current_files_num, total_size
 
     def __get_connection_addr(self, connection):
         return self.__connections_dict[connection]
@@ -359,6 +362,7 @@ class DirSyncSender(ServerConnection):
     def __show_server_rules(self):
         logging.info(f'PID: {os.getpid()}')
         logging.info(f'Sending {self.__sending_files_num} files in: {os.getcwd()}')
+        logging.info(f'Total size: {convert_bytes(self.__sending_files_size)}')
         logging.info(f'Password: {self.__rules.password}')
         logging.info(f'Max clients: {self.__rules.max_clients}')
         logging.info(f'Max file size: {convert_bytes(self.__rules.max_allowed_size)}')
