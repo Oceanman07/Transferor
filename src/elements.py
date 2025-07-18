@@ -15,6 +15,7 @@ STRUCT_PACKED_LENGTH = 8 # Q = unsigned long long = 8 bytes
 # The maxinum file size for sending at once
 # if file size is bigger that this split into each 7MB
 LARGE_FILE_SIZE = 7 * _1_MB
+CHUNK_FOR_LARGE_SIZE = LARGE_FILE_SIZE
 
 
 class TypeContent:

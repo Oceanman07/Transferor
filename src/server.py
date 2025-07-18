@@ -3,14 +3,14 @@ import socket
 import pickle
 import struct
 import time
-import logging 
+import logging
 import platform
 import threading
 
 from colorama import Fore
 
 from . import aes, rsa
-from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, TypeContent, AfterDirSign, LARGE_FILE_SIZE
+from .elements import CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, TypeContent, AfterDirSign, LARGE_FILE_SIZE
 from .utils import read_file, convert_bytes
 
 
@@ -95,15 +95,16 @@ class ServerConnection:
         self.__server.bind(address_and_port)
         self.__symmetric_key = aes.generate_key()
 
+    @property
+    def symmetric_key(self):
+        return self.__symmetric_key
+
     def __set_socket_options(self):
         # prevent Address already in use error after server cashing then restarting immediately
         self.__server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
     def start_listening(self, backlog=10):
         self.__server.listen(backlog)
-
-    def get_symmetric_key(self):
-        return self.__symmetric_key
 
     def accept_connection(self):
         return self.__server.accept()
@@ -116,31 +117,8 @@ class ServerConnection:
         return length_prefix + serialized_data
 
     def send_data(self, connection, data, encrypt=True):
-        if not data['is_large_file']:
-            packed_data = self.__pack_data(data, encrypt=encrypt)
-            connection.sendall(packed_data)
-        else:
-            file_content_size = len(data["file_content"])
-            data_sent_length = 0
-            data_send = {
-                'content_type': TypeContent.FILE,
-                'is_large_file': True,
-                'done': False,
-                'file_name': data['file_name'],
-                'file_size': data['file_size']
-            }
-            while data_sent_length < file_content_size:
-                chunk = data["file_content"][data_sent_length : data_sent_length + LARGE_FILE_SIZE]
-                chunk_size = len(chunk)
-                data_send['chunk'] = chunk
-                data_send['chunk_size'] = chunk_size
-                connection.sendall(self.__pack_data(data_send))
-
-                data_sent_length += chunk_size
-
-            data_send.pop('chunk')
-            data_send['done'] = True
-            connection.sendall(self.__pack_data(data_send))
+        packed_data = self.__pack_data(data, encrypt=encrypt)
+        connection.sendall(packed_data)
 
     def recv_data(self, connection):
         length_prefix = connection.recv(STRUCT_PACKED_LENGTH)
@@ -195,42 +173,73 @@ class DirSyncSender(ServerConnection):
     def __send_server_info(self, client):
         info = {
             'content_type': TypeContent.SERVER_INFO,
-            'is_large_file': False,
             'system': self.__rules.server_system, # sending server system to track the after directory sign
             'root_name': self.__rules.root_directory_name,
             'total_files': self.__sending_files_num
         }
         self.send_data(client, info)
 
+    def __handle_small_file(self, client, file_path):
+        data = {
+            "content_type": TypeContent.FILE,
+            "is_large_file": False,
+            "file_name": AfterDirSign.SIGN.join(file_path.split(AfterDirSign.SIGN)[1:]),
+            "file_content": read_file(file_path),
+            "file_size": os.path.getsize(file_path)
+        }
+        self.send_data(client, data)
+
+    def __handle_large_file(self, client, file_path):
+        data = {
+            'content_type': TypeContent.FILE,
+            'is_large_file': True,
+            'done': False,
+            'file_name': AfterDirSign.SIGN.join(file_path.split(AfterDirSign.SIGN)[1:]),
+            'file_size': os.path.getsize(file_path),
+            'chunk': b"",
+            'chunk_size': 0,
+        }
+        with open(file_path, 'rb') as f:
+            while True:
+                chunk = f.read(CHUNK_FOR_LARGE_SIZE)
+                if not chunk:
+                    break
+
+                data['chunk'] = chunk
+                data['chunk_size'] = len(chunk)
+                self.send_data(client, data)
+
+        data.pop('chunk')
+        data.pop('chunk_size')
+        data['done'] = True
+        self.send_data(client, data)
+
     def __sendall_files(self, client, root_directory):
         for path in os.listdir(root_directory):
             relative_path = os.path.join(root_directory, path)
+
             if os.path.isfile(relative_path):
                 if not self.__rules.is_valid_file(relative_path):
                     continue
-                file_content = read_file(relative_path)
-                file_size = len(file_content)
-                data = {
-                    "content_type": TypeContent.FILE,
-                    "is_large_file": False if file_size < LARGE_FILE_SIZE else True,
-                    "file_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:]),
-                    "file_content": file_content,
-                    "file_size": file_size
-                }
-                self.send_data(client, data)
+
+                # one-shot for file size <= 7MB
+                if os.path.getsize(relative_path) <= LARGE_FILE_SIZE:
+                    self.__handle_small_file(client, relative_path)
+                else:
+                    self.__handle_large_file(client, relative_path)
+
             else:
                 if not self.__rules.is_valid_directory(relative_path):
                     continue
                 data = {
                     "content_type": TypeContent.DIRECTORY,
-                    "is_large_file": False,
                     "dir_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:])
                 }
                 self.send_data(client, data)
                 self.__sendall_files(client, relative_path)
 
     def __disconnect(self, connection, status=TypeContent.CLOSE_SIGNAL):
-        self.send_data(connection, {'content_type': status, 'is_large_file': False})
+        self.send_data(connection, {'content_type': status})
         connection.close()
 
     def __remove_connection(self, connection):
@@ -279,11 +288,9 @@ class DirSyncSender(ServerConnection):
         thread.start()
 
     def __send_symmetric_key_to_client(self, connection, client_public_key):
-        encrypted_symmetric_key = rsa.encrypt(client_public_key, self.get_symmetric_key())
         data = {
             'accepted': True,
-            'is_large_file': False,
-            'encrypted_symmetric_key': encrypted_symmetric_key
+            'encrypted_symmetric_key': rsa.encrypt(client_public_key, self.symmetric_key)
         }
         self.send_data(connection, data, encrypt=False)
 
@@ -300,17 +307,14 @@ class DirSyncSender(ServerConnection):
         }
 
     def __send_server_pubic_pem_key(self, connection):
-        public_pem_key = rsa.get_public_pem_key()
         data = {
-            'is_large_file': False,
-            'public_pem_key': public_pem_key
+            'public_pem_key': rsa.get_public_pem_key()
         }
         self.send_data(connection, data, encrypt=False)
 
     def __refuse_connection(self, connection, error="error"):
         response = {
             'accepted': False,
-            'is_large_file': False,
             'error': error
         }
         self.send_data(connection, response, encrypt=False)
