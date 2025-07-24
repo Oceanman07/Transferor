@@ -322,12 +322,12 @@ class DirSyncSender(ServerConnection):
     def __handle_login_request(self):
         try:
             connection, addr = self.accept_connection()
-        except ConnectionAbortedError:
+        except (ConnectionAbortedError, OSError):
             # This exception raises when reaching max clients
             # which exits the program when succesfully sent files to all the clients
             # before exiting it close the server in the parent class
-            # so the server cannot wait to accept a new connection 
-            # the error: [Errno 53] Software caused connection abort
+            # so the server cannot wait to accept a new connection
+            # ConnectionAbortedError on macOS, OSError on Windows
             return {
                 'accepted': False,
                 'exit': True,
