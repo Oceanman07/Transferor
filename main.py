@@ -5,7 +5,7 @@ from colorama import Style, Fore
 
 from src.server import DirSyncSender, Rules
 from src.client import DirSyncReceiver
-from src.elements import DEFAULT_PORT, DEFAULT_MAX_CLIENTS, DEFAULT_MAX_SIZE
+from src.elements import DEFAULT_PORT, DEFAULT_MAX_CLIENTS, DEFAULT_MAX_SIZE, Serializator
 from src.utils import convert_bytes
 
 
@@ -43,6 +43,8 @@ def parse_args():
                         help='Filter out unwanted file suffixes (default: None)')
     parser.add_argument('--new', dest='create_new_directory', action='store_true',
                         help="Create Sender's directory name then saving files, if not files will be saved in current directory")
+    parser.add_argument('--serializator', dest='serializator', default=Serializator.PICKLE,
+                        help='Serialization type: pickle or json (default: pickle)')
     args = parser.parse_args()
     check_args(args, parser)
     return args
@@ -59,6 +61,7 @@ def check_args(args, parser):
 
 def run_sender(args):
     rules = Rules(
+        serializator=args.serializator,
         password=args.password,
         max_clients=args.max_clients,
         max_size=args.max_size,
@@ -74,7 +77,7 @@ def run_sender(args):
         sender.close()
 
 def run_receiver(args):
-    receiver = DirSyncReceiver((args.hostname, args.port), args.create_new_directory)
+    receiver = DirSyncReceiver((args.hostname, args.port), serializator=args.serializator, create_new_directory=args.create_new_directory)
     receiver.login(args.password)
     try:
         receiver.run()

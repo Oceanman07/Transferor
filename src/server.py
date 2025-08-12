@@ -1,6 +1,8 @@
 import os
 import socket
 import pickle
+import json
+import base64
 import struct
 import time
 import logging
@@ -10,12 +12,13 @@ import threading
 from colorama import Fore
 
 from . import aes, rsa
-from .elements import CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, TypeContent, AfterDirSign, LARGE_FILE_SIZE
+from .elements import CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializator, TypeContent, AfterDirSign, LARGE_FILE_SIZE
 from .utils import read_file, convert_bytes
 
 
 class Rules:
-    def __init__(self, password, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size):
+    def __init__(self, serializator, password, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size):
+        self.__serializator = serializator
         self.__root_directory = "."
         self.__server_system = platform.system()
         self.__password = password
@@ -24,6 +27,10 @@ class Rules:
         self.__excluded_directories = excluded_directories
         self.__excluded_files = excluded_files
         self.__excluded_file_suffixes = excluded_file_suffixes
+
+    @property
+    def serializator(self):
+        return self.__serializator
 
     @property
     def root_directory(self):
@@ -89,7 +96,8 @@ class Rules:
         return True
 
 class ServerConnection:
-    def __init__(self, address_and_port):
+    def __init__(self, address_and_port, rules: Rules):
+        self.__rules = rules
         self.__server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.__set_socket_options()
         self.__server.bind(address_and_port)
@@ -98,6 +106,10 @@ class ServerConnection:
     @property
     def symmetric_key(self):
         return self.__symmetric_key
+
+    @property
+    def rules(self):
+        return self.__rules
 
     def __set_socket_options(self):
         # prevent Address already in use error after server cashing then restarting immediately
@@ -110,7 +122,11 @@ class ServerConnection:
         return self.__server.accept()
 
     def __pack_data(self, data, encrypt=True):
-        serialized_data = pickle.dumps(data)
+        if self.rules.serializator == Serializator.PICKLE:
+            serialized_data = pickle.dumps(data)
+        elif self.rules.serializator == Serializator.JSON:
+            serialized_data = json.dumps(data).encode()
+
         if encrypt:
             serialized_data = aes.encrypt(self.__symmetric_key, serialized_data)
         length_prefix = struct.pack(STRUCT_FORMAT, len(serialized_data))
@@ -130,17 +146,19 @@ class ServerConnection:
             data += chunk
             del chunk
 
-        return pickle.loads(data)
+        if self.rules.serializator == Serializator.PICKLE:
+            return pickle.loads(data)
+        elif self.rules.serializator == Serializator.JSON:
+            return json.loads(data.decode())
 
     def close(self):
         self.__server.close()
 
 class DirSyncSender(ServerConnection):
     def __init__(self, address_and_port, rules: Rules):
-        super().__init__(address_and_port)
+        super().__init__(address_and_port, rules)
         self.__init_public_and_private_keys()
-        self.__rules = rules
-        self.__sending_files_num, self.__sending_files_size = self.__get_sending_files_info(self.__rules.root_directory)
+        self.__sending_files_num, self.__sending_files_size = self.__get_sending_files_info(self.rules.root_directory)
 
         self.__connections = []
         self.__connections_dict = {}
@@ -154,12 +172,12 @@ class DirSyncSender(ServerConnection):
         for path in os.listdir(root_directory):
             relative_path = os.path.join(root_directory, path)
             if os.path.isfile(relative_path):
-                if not self.__rules.is_valid_file(relative_path):
+                if not self.rules.is_valid_file(relative_path):
                     continue
                 current_files_num += 1
                 total_size += os.path.getsize(relative_path)
             else:
-                if not self.__rules.is_valid_directory(relative_path):
+                if not self.rules.is_valid_directory(relative_path):
                     continue
                 files_num, size = self.__get_sending_files_info(relative_path, 0)
                 current_files_num += files_num
@@ -173,18 +191,22 @@ class DirSyncSender(ServerConnection):
     def __send_server_info(self, client):
         info = {
             'content_type': TypeContent.SERVER_INFO,
-            'system': self.__rules.server_system, # sending server system to track the after directory sign
-            'root_name': self.__rules.root_directory_name,
+            'system': self.rules.server_system, # sending server system to track the after directory sign
+            'root_name': self.rules.root_directory_name,
             'total_files': self.__sending_files_num
         }
         self.send_data(client, info)
 
     def __handle_small_file(self, client, file_path):
+        if self.rules.serializator == Serializator.PICKLE:
+            file_content = read_file(file_path)
+        elif self.rules.serializator == Serializator.JSON:
+            file_content = base64.b64encode(read_file(file_path)).decode()
         data = {
             "content_type": TypeContent.FILE,
             "is_large_file": False,
             "file_name": AfterDirSign.SIGN.join(file_path.split(AfterDirSign.SIGN)[1:]),
-            "file_content": read_file(file_path),
+            "file_content": file_content,
             "file_size": os.path.getsize(file_path)
         }
         self.send_data(client, data)
@@ -205,8 +227,11 @@ class DirSyncSender(ServerConnection):
                 if not chunk:
                     break
 
-                data['chunk'] = chunk
                 data['chunk_size'] = len(chunk)
+                if self.rules.serializator == Serializator.JSON:
+                    chunk = base64.b64encode(chunk).decode()
+
+                data['chunk'] = chunk
                 self.send_data(client, data)
 
         data.pop('chunk')
@@ -219,7 +244,7 @@ class DirSyncSender(ServerConnection):
             relative_path = os.path.join(root_directory, path)
 
             if os.path.isfile(relative_path):
-                if not self.__rules.is_valid_file(relative_path):
+                if not self.rules.is_valid_file(relative_path):
                     continue
 
                 # one-shot for file size <= 7MB
@@ -229,7 +254,7 @@ class DirSyncSender(ServerConnection):
                     self.__handle_large_file(client, relative_path)
 
             else:
-                if not self.__rules.is_valid_directory(relative_path):
+                if not self.rules.is_valid_directory(relative_path):
                     continue
                 data = {
                     "content_type": TypeContent.DIRECTORY,
@@ -260,7 +285,7 @@ class DirSyncSender(ServerConnection):
         addr = self.__get_connection_addr(client)
         self.__send_server_info(client)
         try:
-            self.__sendall_files(client, self.__rules.root_directory)
+            self.__sendall_files(client, self.rules.root_directory)
         except (ConnectionResetError, BrokenPipeError):
             # This exception raises when client suddenly losing connection
             # ResetError on Windows, BrokenPipe on Linux and macOS
@@ -288,9 +313,13 @@ class DirSyncSender(ServerConnection):
         thread.start()
 
     def __send_symmetric_key_to_client(self, connection, client_public_key):
+        if self.rules.serializator == Serializator.PICKLE:
+            encrypted_symmetric_key = rsa.encrypt(client_public_key, self.symmetric_key)
+        elif self.rules.serializator == Serializator.JSON:
+            encrypted_symmetric_key = base64.b64encode(rsa.encrypt(client_public_key, self.symmetric_key)).decode()
         data = {
             'accepted': True,
-            'encrypted_symmetric_key': rsa.encrypt(client_public_key, self.symmetric_key)
+            'encrypted_symmetric_key': encrypted_symmetric_key
         }
         self.send_data(connection, data, encrypt=False)
 
@@ -301,14 +330,24 @@ class DirSyncSender(ServerConnection):
 
     def __recv_requirements(self, connection):
         requirements = self.recv_data(connection)
+        if self.rules.serializator == Serializator.PICKLE:
+            password = self.__extract_client_password(requirements['encrypted_password'])
+            public_key = rsa.load_public_key(requirements['public_pem_key'])
+        elif self.rules.serializator == Serializator.JSON:
+            password = self.__extract_client_password(base64.b64decode(requirements['encrypted_password']))
+            public_key = rsa.load_public_key(requirements['public_pem_key'].encode())
         return {
-            'password': self.__extract_client_password(requirements['encrypted_password']),
-            'public_key': rsa.load_public_key(requirements['public_pem_key'])
+            'password': password,
+            'public_key': public_key
         }
 
     def __send_server_pubic_pem_key(self, connection):
+        if self.rules.serializator == Serializator.PICKLE:
+            public_pem_key = rsa.get_public_pem_key()
+        elif self.rules.serializator == Serializator.JSON:
+            public_pem_key = rsa.get_public_pem_key().decode()
         data = {
-            'public_pem_key': rsa.get_public_pem_key()
+            'public_pem_key': public_pem_key
         }
         self.send_data(connection, data, encrypt=False)
 
@@ -345,7 +384,7 @@ class DirSyncSender(ServerConnection):
                 'address': addr
             }
         # Refuse to join <= Wrong password
-        if not self.__rules.is_valid_password(requirements['password']):
+        if not self.rules.is_valid_password(requirements['password']):
             self.__refuse_connection(connection, error="Invalid password")
             return {
                 'accepted': False,
@@ -365,17 +404,18 @@ class DirSyncSender(ServerConnection):
 
     def __show_server_rules(self):
         logging.info(f'PID: {os.getpid()}')
+        logging.info(f'Serialization lib: {self.rules.serializator}')
         logging.info(f'Sending {self.__sending_files_num} files in: {os.getcwd()}')
         logging.info(f'Total size: {convert_bytes(self.__sending_files_size)}')
-        logging.info(f'Password: {self.__rules.password}')
-        logging.info(f'Max clients: {self.__rules.max_clients}')
-        logging.info(f'Max file size: {convert_bytes(self.__rules.max_allowed_size)}')
-        if self.__rules.excluded_directories:
-            logging.info(f'Excluded directories: {self.__rules.excluded_directories}')
-        if self.__rules.excluded_files:
-            logging.info(f'Excluded files: {self.__rules.excluded_files}')
-        if self.__rules.excluded_file_suffixes:
-            logging.info(f'Excluded file suffixes: {self.__rules.excluded_file_suffixes}')
+        logging.info(f'Password: {self.rules.password}')
+        logging.info(f'Max clients: {self.rules.max_clients}')
+        logging.info(f'Max file size: {convert_bytes(self.rules.max_allowed_size)}')
+        if self.rules.excluded_directories:
+            logging.info(f'Excluded directories: {self.rules.excluded_directories}')
+        if self.rules.excluded_files:
+            logging.info(f'Excluded files: {self.rules.excluded_files}')
+        if self.rules.excluded_file_suffixes:
+            logging.info(f'Excluded file suffixes: {self.rules.excluded_file_suffixes}')
 
     def __exit_when_done(self):
         while True:
@@ -401,7 +441,7 @@ class DirSyncSender(ServerConnection):
                 logging.info(f'>>> Sending files to {conn["address"]}')
 
                 accepted_clients += 1
-                if accepted_clients == self.__rules.max_clients:
+                if accepted_clients == self.rules.max_clients:
                     self.__reached_max_allow_clients = True
                     exit_thread = threading.Thread(target=self.__exit_when_done)
                     exit_thread.start()
