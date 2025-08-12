@@ -17,7 +17,7 @@ STRUCT_PACKED_LENGTH = 8 # Q = unsigned long long = 8 bytes
 LARGE_FILE_SIZE = 7 * _1_MB
 CHUNK_FOR_LARGE_SIZE = LARGE_FILE_SIZE
 
-class Serializator:
+class Serializer:
     PICKLE = 'pickle'
     JSON = 'json'
 

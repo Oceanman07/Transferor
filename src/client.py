@@ -9,32 +9,32 @@ import logging
 from colorama import Fore, Style
 
 from . import aes, rsa
-from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializator, TypeContent, AfterDirSign, System
+from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializer, TypeContent, AfterDirSign, System
 from .utils import convert_bytes, write_file
 
 
 class ClientConnection:
-    def __init__(self, address_and_port, serializator):
+    def __init__(self, address_and_port, serializer):
         self.__connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             self.__connection.connect(address_and_port)
         except ConnectionRefusedError:
             raise Exception('Server is not available')
 
-        self.__serializator = serializator
+        self.__serializer = serializer
         self.__symmetric_key = None
 
     def init_symmetric_key(self, key):
         self.__symmetric_key = key
 
     @property
-    def serializator(self):
-        return self.__serializator
+    def serializer(self):
+        return self.__serializer
 
     def send_data(self, data):
-        if self.serializator == Serializator.PICKLE:
+        if self.serializer == Serializer.PICKLE:
             serialized_data = pickle.dumps(data)
-        elif self.serializator == Serializator.JSON:
+        elif self.serializer == Serializer.JSON:
             serialized_data = json.dumps(data).encode()
 
         prefix_length = struct.pack(STRUCT_FORMAT, len(serialized_data))
@@ -44,9 +44,9 @@ class ClientConnection:
         if is_encrypted:
             data = aes.decrypt(self.__symmetric_key, data)
 
-        if self.serializator == Serializator.PICKLE:
+        if self.serializer == Serializer.PICKLE:
             return pickle.loads(data)
-        elif self.serializator == Serializator.JSON:
+        elif self.serializer == Serializer.JSON:
             return json.loads(data.decode())
 
     def recv_data(self, is_encrypted=True):
@@ -64,8 +64,8 @@ class ClientConnection:
         self.__connection.close()
 
 class DirSyncReceiver(ClientConnection):
-    def __init__(self, address_and_port, serializator, create_new_directory=False):
-        super().__init__(address_and_port, serializator)
+    def __init__(self, address_and_port, serializer, create_new_directory=False):
+        super().__init__(address_and_port, serializer)
         self.__init_public_and_private_key()
         self.__create_new_directory = create_new_directory
         self.__server_system = None
@@ -85,7 +85,7 @@ class DirSyncReceiver(ClientConnection):
         file_content = data['file_content'] if not large_file else data['chunk']
         mode = 'ab' if large_file and self.__writting_large_file else 'wb'
         try:
-            if self.serializator == Serializator.JSON:
+            if self.serializer == Serializer.JSON:
                 file_content = base64.b64decode(file_content)
             write_file(os.path.join(os.getcwd(), file_name), file_content, mode=mode)
         except OSError:
@@ -104,25 +104,23 @@ class DirSyncReceiver(ClientConnection):
         private_pem_key = rsa.get_private_pem_key()
         private_key = rsa.load_private_key(private_pem_key)
 
-        if self.serializator == Serializator.PICKLE:
+        if self.serializer == Serializer.PICKLE:
             return rsa.decrypt(private_key, encrypted_symmetric_key)
-        elif self.serializator == Serializator.JSON:
+        elif self.serializer == Serializer.JSON:
             return rsa.decrypt(private_key, base64.b64decode(encrypted_symmetric_key))
 
     def __recv_server_public_key(self):
         data = self.recv_data(is_encrypted=False)
-        if self.serializator == Serializator.PICKLE:
+        if self.serializer == Serializer.PICKLE:
             return rsa.load_public_key(data['public_pem_key'])
-        elif self.serializator == Serializator.JSON:
+        elif self.serializer == Serializer.JSON:
             return rsa.load_public_key(data['public_pem_key'].encode())
 
-    def __send_requirements(self, password):
-        # First receive the server's public key to protect the password
-        server_public_key = self.__recv_server_public_key()
-        if self.serializator == Serializator.PICKLE:
+    def __send_requirements(self, server_public_key, password):
+        if self.serializer == Serializer.PICKLE:
             encrypted_password = rsa.encrypt(server_public_key, password.encode())
             public_pem_key = rsa.get_public_pem_key()
-        elif self.serializator == Serializator.JSON:
+        elif self.serializer == Serializer.JSON:
             encrypted_password = base64.b64encode(rsa.encrypt(server_public_key, password.encode())).decode()
             public_pem_key = rsa.get_public_pem_key().decode()
         data = {
@@ -132,7 +130,17 @@ class DirSyncReceiver(ClientConnection):
         self.send_data(data)
 
     def login(self, password):
-        self.__send_requirements(password)
+        # First receive the server's public key to protect the password
+        try:
+            server_public_key = self.__recv_server_public_key()
+        except pickle.UnpicklingError:
+            logging.info(f'{Fore.RED}Invalid serialization format - Server probably uses JSON')
+            exit()
+        except UnicodeDecodeError:
+            logging.info(f'{Fore.RED}Invalid serialization format - Server probably uses PICKLE')
+            exit()
+
+        self.__send_requirements(server_public_key, password)
 
         server_response = self.recv_data(is_encrypted=False)
         if not server_response["accepted"]:

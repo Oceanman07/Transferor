@@ -12,13 +12,13 @@ import threading
 from colorama import Fore
 
 from . import aes, rsa
-from .elements import CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializator, TypeContent, AfterDirSign, LARGE_FILE_SIZE
+from .elements import CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializer, TypeContent, AfterDirSign, LARGE_FILE_SIZE
 from .utils import read_file, convert_bytes
 
 
 class Rules:
-    def __init__(self, serializator, password, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size):
-        self.__serializator = serializator
+    def __init__(self, serializer, password, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size):
+        self.__serializer = serializer
         self.__root_directory = "."
         self.__server_system = platform.system()
         self.__password = password
@@ -29,8 +29,8 @@ class Rules:
         self.__excluded_file_suffixes = excluded_file_suffixes
 
     @property
-    def serializator(self):
-        return self.__serializator
+    def serializer(self):
+        return self.__serializer
 
     @property
     def root_directory(self):
@@ -122,9 +122,9 @@ class ServerConnection:
         return self.__server.accept()
 
     def __pack_data(self, data, encrypt=True):
-        if self.rules.serializator == Serializator.PICKLE:
+        if self.rules.serializer == Serializer.PICKLE:
             serialized_data = pickle.dumps(data)
-        elif self.rules.serializator == Serializator.JSON:
+        elif self.rules.serializer == Serializer.JSON:
             serialized_data = json.dumps(data).encode()
 
         if encrypt:
@@ -146,9 +146,9 @@ class ServerConnection:
             data += chunk
             del chunk
 
-        if self.rules.serializator == Serializator.PICKLE:
+        if self.rules.serializer == Serializer.PICKLE:
             return pickle.loads(data)
-        elif self.rules.serializator == Serializator.JSON:
+        elif self.rules.serializer == Serializer.JSON:
             return json.loads(data.decode())
 
     def close(self):
@@ -198,9 +198,9 @@ class DirSyncSender(ServerConnection):
         self.send_data(client, info)
 
     def __handle_small_file(self, client, file_path):
-        if self.rules.serializator == Serializator.PICKLE:
+        if self.rules.serializer == Serializer.PICKLE:
             file_content = read_file(file_path)
-        elif self.rules.serializator == Serializator.JSON:
+        elif self.rules.serializer == Serializer.JSON:
             file_content = base64.b64encode(read_file(file_path)).decode()
         data = {
             "content_type": TypeContent.FILE,
@@ -228,7 +228,7 @@ class DirSyncSender(ServerConnection):
                     break
 
                 data['chunk_size'] = len(chunk)
-                if self.rules.serializator == Serializator.JSON:
+                if self.rules.serializer == Serializer.JSON:
                     chunk = base64.b64encode(chunk).decode()
 
                 data['chunk'] = chunk
@@ -286,12 +286,12 @@ class DirSyncSender(ServerConnection):
         self.__send_server_info(client)
         try:
             self.__sendall_files(client, self.rules.root_directory)
-        except (ConnectionResetError, BrokenPipeError):
+        except (ConnectionResetError, BrokenPipeError) as e:
             # This exception raises when client suddenly losing connection
             # ResetError on Windows, BrokenPipe on Linux and macOS
             # it means the client socket is not available anymore so just remove (not disconnect)
             self.__remove_connection(client)
-            logging.info(f'{Fore.RED}>>> Lost connection with {addr}')
+            logging.info(f'{Fore.RED}>>> Lost connection with {addr} - {e}')
             self.__sendings_status[client] = True
             return
         except OSError:
@@ -313,9 +313,9 @@ class DirSyncSender(ServerConnection):
         thread.start()
 
     def __send_symmetric_key_to_client(self, connection, client_public_key):
-        if self.rules.serializator == Serializator.PICKLE:
+        if self.rules.serializer == Serializer.PICKLE:
             encrypted_symmetric_key = rsa.encrypt(client_public_key, self.symmetric_key)
-        elif self.rules.serializator == Serializator.JSON:
+        elif self.rules.serializer == Serializer.JSON:
             encrypted_symmetric_key = base64.b64encode(rsa.encrypt(client_public_key, self.symmetric_key)).decode()
         data = {
             'accepted': True,
@@ -330,10 +330,10 @@ class DirSyncSender(ServerConnection):
 
     def __recv_requirements(self, connection):
         requirements = self.recv_data(connection)
-        if self.rules.serializator == Serializator.PICKLE:
+        if self.rules.serializer == Serializer.PICKLE:
             password = self.__extract_client_password(requirements['encrypted_password'])
             public_key = rsa.load_public_key(requirements['public_pem_key'])
-        elif self.rules.serializator == Serializator.JSON:
+        elif self.rules.serializer == Serializer.JSON:
             password = self.__extract_client_password(base64.b64decode(requirements['encrypted_password']))
             public_key = rsa.load_public_key(requirements['public_pem_key'].encode())
         return {
@@ -342,9 +342,9 @@ class DirSyncSender(ServerConnection):
         }
 
     def __send_server_pubic_pem_key(self, connection):
-        if self.rules.serializator == Serializator.PICKLE:
+        if self.rules.serializer == Serializer.PICKLE:
             public_pem_key = rsa.get_public_pem_key()
-        elif self.rules.serializator == Serializator.JSON:
+        elif self.rules.serializer == Serializer.JSON:
             public_pem_key = rsa.get_public_pem_key().decode()
         data = {
             'public_pem_key': public_pem_key
@@ -373,7 +373,10 @@ class DirSyncSender(ServerConnection):
             }
 
         self.__send_server_pubic_pem_key(connection)
-        requirements = self.__recv_requirements(connection)
+        try:
+            requirements = self.__recv_requirements(connection)
+        except struct.error:
+            raise Exception(f'{Fore.RED}Failed to communicate with {addr} - Probably wrong serialization format{Fore.RESET}')
 
         # Refuse to join <= Reaching max allowed clients
         if self.__reached_max_allow_clients:
@@ -404,7 +407,7 @@ class DirSyncSender(ServerConnection):
 
     def __show_server_rules(self):
         logging.info(f'PID: {os.getpid()}')
-        logging.info(f'Serialization lib: {self.rules.serializator}')
+        logging.info(f'Serialization format: {self.rules.serializer}')
         logging.info(f'Sending {self.__sending_files_num} files in: {os.getcwd()}')
         logging.info(f'Total size: {convert_bytes(self.__sending_files_size)}')
         logging.info(f'Password: {self.rules.password}')
@@ -431,7 +434,14 @@ class DirSyncSender(ServerConnection):
 
         accepted_clients = 0
         while True:
-            conn = self.__handle_login_request()
+            try:
+                conn = self.__handle_login_request()
+            except Exception as e:
+                logging.info(e)
+                continue
+
+            # conn = self.__handle_login_request()
+
             if not conn['accepted']:
                 if conn['exit']:
                     return
