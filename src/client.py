@@ -90,7 +90,7 @@ class DirSyncReceiver(ClientConnection):
             write_file(os.path.join(os.getcwd(), file_name), file_content, mode=mode)
         except OSError:
             # this exception raises when trying to write "Icon\r" (Icon file) from macOS
-            logging.info(f'{Fore.RED}>>> Failed to write {file_name}')
+            logging.info(f'{Fore.RED}>>>{Fore.RESET} Failed to write {file_name}')
 
     def __make_dir(self, data):
         dir_name = self.__correct_after_directory_sign(data['dir_name'])
@@ -191,7 +191,7 @@ class DirSyncReceiver(ClientConnection):
                 self.__make_dir(data)
 
             elif data['content_type'] == TypeContent.CLOSE_SIGNAL:
-                logging.info('>>> Server is closed')
+                logging.info(f'{Fore.RED}>>> Server is closed')
                 self.close()
                 return
 

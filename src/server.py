@@ -97,19 +97,21 @@ class Rules:
 
 class ServerConnection:
     def __init__(self, address_and_port, rules: Rules):
-        self.__rules = rules
-        self.__server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.__server = self.__init_socket()
         self.__set_socket_options()
-        self.__server.bind(address_and_port)
+        self.__bind(address_and_port)
+
+        self.__rules = rules
         self.__symmetric_key = aes.generate_key()
 
-    @property
-    def symmetric_key(self):
-        return self.__symmetric_key
+    def __init_socket(self):
+        return socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-    @property
-    def rules(self):
-        return self.__rules
+    def __bind(self, address_and_port):
+        try:
+            self.__server.bind(address_and_port)
+        except OSError:
+            raise Exception(f'{address_and_port[0]} might not be your IP address')
 
     def __set_socket_options(self):
         # prevent Address already in use error after server cashing then restarting immediately
@@ -120,6 +122,14 @@ class ServerConnection:
 
     def accept_connection(self):
         return self.__server.accept()
+
+    @property
+    def symmetric_key(self):
+        return self.__symmetric_key
+
+    @property
+    def rules(self):
+        return self.__rules
 
     def __pack_data(self, data, encrypt=True):
         if self.rules.serializer == Serializer.PICKLE:
@@ -290,7 +300,7 @@ class DirSyncSender(ServerConnection):
             # ResetError on Windows, BrokenPipe on Linux and macOS
             # it means the client socket is not available anymore so just remove (not disconnect)
             self.__remove_connection(client)
-            logging.info(f'{Fore.RED}>>> Lost connection with {addr} - {e}')
+            logging.info(f'{Fore.RED}>>>{Fore.RESET} Lost connection with {addr} - {e}')
             self.__sendings_status[client] = True
             return
         except OSError:
@@ -378,7 +388,7 @@ class DirSyncSender(ServerConnection):
         try:
             requirements = self.__recv_requirements(connection)
         except struct.error:
-            raise Exception(f'{Fore.RED}Failed to communicate with {addr} - Probably wrong serialization format{Fore.RESET}')
+            raise Exception(f'{Fore.RED}>>> Failed to communicate with {addr} - Probably wrong serialization format')
 
         # Refuse to join <= Reaching max allowed clients
         if self.__reached_max_allow_clients:
@@ -442,12 +452,10 @@ class DirSyncSender(ServerConnection):
                 logging.info(e)
                 continue
 
-            # conn = self.__handle_login_request()
-
             if not conn['accepted']:
                 if conn['exit']:
                     return
-                logging.info(f'>>> {Fore.RED}Refuse connection to {conn["address"]}')
+                logging.info(f'{Fore.RED}>>> Refuse connection to {conn["address"]}')
             else:
                 self.__init_handle_sending_files_thread(conn['connection'])
                 logging.info(f'>>> Sending files to {conn["address"]}')

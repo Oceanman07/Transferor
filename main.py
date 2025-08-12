@@ -9,7 +9,7 @@ from src.client import DirSyncReceiver
 
 def config_logging():
     logging.basicConfig(
-        format=f'{Style.BRIGHT}{Fore.BLUE}%(asctime)s{Fore.RESET} %(message)s{Style.RESET_ALL}',
+        format=f'{Style.BRIGHT}{Fore.BLUE}%(asctime)s{Style.RESET_ALL} %(message)s{Style.RESET_ALL}',
         style='%',
         datefmt="%H:%M:%S",
         level=logging.INFO
@@ -46,18 +46,18 @@ def main():
     config_logging()
     args = parse_args()
 
-    # try:
-    #     if args.sender:
-    #         run_sender(args)
-    #     elif args.receiver:
-    #         run_receiver(args)
-    # except Exception as e:
-    #     logging.info(e)
+    try:
+        if args.sender:
+            run_sender(args)
+        elif args.receiver:
+            run_receiver(args)
+    except Exception as e:
+        logging.info(e)
 
-    if args.sender:
-        run_sender(args)
-    elif args.receiver:
-        run_receiver(args)
+    # if args.sender:
+    #     run_sender(args)
+    # elif args.receiver:
+    #     run_receiver(args)
 
 if __name__ == '__main__':
     main()
