@@ -198,9 +198,8 @@ class DirSyncSender(ServerConnection):
         self.send_data(client, info)
 
     def __handle_small_file(self, client, file_path):
-        if self.rules.serializer == Serializer.PICKLE:
-            file_content = read_file(file_path)
-        elif self.rules.serializer == Serializer.JSON:
+        file_content = read_file(file_path)
+        if self.rules.serializer == Serializer.JSON:
             file_content = base64.b64encode(read_file(file_path)).decode()
         data = {
             "content_type": TypeContent.FILE,
@@ -313,39 +312,42 @@ class DirSyncSender(ServerConnection):
         thread.start()
 
     def __send_symmetric_key_to_client(self, connection, client_public_key):
-        if self.rules.serializer == Serializer.PICKLE:
-            encrypted_symmetric_key = rsa.encrypt(client_public_key, self.symmetric_key)
-        elif self.rules.serializer == Serializer.JSON:
-            encrypted_symmetric_key = base64.b64encode(rsa.encrypt(client_public_key, self.symmetric_key)).decode()
+        encrypted_symmetric_key = rsa.encrypt(client_public_key, self.symmetric_key)
+
+        if self.rules.serializer == Serializer.JSON:
+            encrypted_symmetric_key = base64.b64encode(encrypted_symmetric_key).decode()
+
         data = {
             'accepted': True,
             'encrypted_symmetric_key': encrypted_symmetric_key
         }
         self.send_data(connection, data, encrypt=False)
 
-    def __extract_client_password(self, encrypted_password):
+    def __decrypt_client_password(self, encrypted_password):
         private_pem_key = rsa.get_private_pem_key()
         private_key = rsa.load_private_key(private_pem_key)
         return rsa.decrypt(private_key, encrypted_password).decode()
 
     def __recv_requirements(self, connection):
         requirements = self.recv_data(connection)
-        if self.rules.serializer == Serializer.PICKLE:
-            password = self.__extract_client_password(requirements['encrypted_password'])
-            public_key = rsa.load_public_key(requirements['public_pem_key'])
-        elif self.rules.serializer == Serializer.JSON:
-            password = self.__extract_client_password(base64.b64decode(requirements['encrypted_password']))
-            public_key = rsa.load_public_key(requirements['public_pem_key'].encode())
+        encrypted_password = requirements['encrypted_password']
+        public_pem_key = requirements['public_pem_key']
+
+        if self.rules.serializer == Serializer.JSON:
+            encrypted_password = base64.b64decode(encrypted_password)
+            public_pem_key = requirements['public_pem_key'].encode()
+
         return {
-            'password': password,
-            'public_key': public_key
+            'password': self.__decrypt_client_password(encrypted_password),
+            'public_key': rsa.load_public_key(public_pem_key)
         }
 
     def __send_server_pubic_pem_key(self, connection):
-        if self.rules.serializer == Serializer.PICKLE:
-            public_pem_key = rsa.get_public_pem_key()
-        elif self.rules.serializer == Serializer.JSON:
-            public_pem_key = rsa.get_public_pem_key().decode()
+        public_pem_key = rsa.get_public_pem_key()
+
+        if self.rules.serializer == Serializer.JSON:
+            public_pem_key = public_pem_key.decode()
+
         data = {
             'public_pem_key': public_pem_key
         }

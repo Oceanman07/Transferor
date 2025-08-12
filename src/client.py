@@ -104,25 +104,28 @@ class DirSyncReceiver(ClientConnection):
         private_pem_key = rsa.get_private_pem_key()
         private_key = rsa.load_private_key(private_pem_key)
 
-        if self.serializer == Serializer.PICKLE:
-            return rsa.decrypt(private_key, encrypted_symmetric_key)
-        elif self.serializer == Serializer.JSON:
-            return rsa.decrypt(private_key, base64.b64decode(encrypted_symmetric_key))
+        if self.serializer == Serializer.JSON:
+            encrypted_symmetric_key = base64.b64decode(encrypted_symmetric_key)
+
+        return rsa.decrypt(private_key, encrypted_symmetric_key)
 
     def __recv_server_public_key(self):
         data = self.recv_data(is_encrypted=False)
-        if self.serializer == Serializer.PICKLE:
-            return rsa.load_public_key(data['public_pem_key'])
-        elif self.serializer == Serializer.JSON:
-            return rsa.load_public_key(data['public_pem_key'].encode())
+        server_public_pem_key = data['public_pem_key']
+
+        if self.serializer == Serializer.JSON:
+            server_public_pem_key = data['public_pem_key'].encode()
+
+        return rsa.load_public_key(server_public_pem_key)
 
     def __send_requirements(self, server_public_key, password):
-        if self.serializer == Serializer.PICKLE:
-            encrypted_password = rsa.encrypt(server_public_key, password.encode())
-            public_pem_key = rsa.get_public_pem_key()
-        elif self.serializer == Serializer.JSON:
-            encrypted_password = base64.b64encode(rsa.encrypt(server_public_key, password.encode())).decode()
-            public_pem_key = rsa.get_public_pem_key().decode()
+        encrypted_password = rsa.encrypt(server_public_key, password.encode())
+        public_pem_key = rsa.get_public_pem_key()
+
+        if self.serializer == Serializer.JSON:
+            encrypted_password = base64.b64encode(encrypted_password).decode()
+            public_pem_key = public_pem_key.decode()
+
         data = {
             'encrypted_password': encrypted_password,
             'public_pem_key': public_pem_key
