@@ -172,8 +172,8 @@ class DirSyncSender(ServerConnection):
 
         self.__connections = []
         self.__connections_dict = {}
-        self.__sendings_status = {}
-        self.__reached_max_allow_clients = False
+        self.__sending_status = {}
+        self.__reached_max_allowed_client = False
 
     def __init_public_and_private_keys(self):
         rsa.generate_public_and_private_key()
@@ -203,14 +203,15 @@ class DirSyncSender(ServerConnection):
             'content_type': TypeContent.SERVER_INFO,
             'system': self.rules.server_system, # sending server system to track the after directory sign
             'root_name': self.rules.root_directory_name,
-            'total_files': self.__sending_files_num
+            'total_files': self.__sending_files_num,
+            'total_size': self.__sending_files_size
         }
         self.send_data(client, info)
 
     def __handle_small_file(self, client, file_path):
         file_content = read_file(file_path)
         if self.rules.serializer == Serializer.JSON:
-            file_content = base64.b64encode(read_file(file_path)).decode()
+            file_content = base64.b64encode(file_content).decode()
         data = {
             "content_type": TypeContent.FILE,
             "is_large_file": False,
@@ -285,10 +286,10 @@ class DirSyncSender(ServerConnection):
         super().close()
 
     def __is_done(self):
-        # This method only is only called, after reaching the max client
-        # which means there's no part of the program modifying the SIZE of self.__sendings_status
+        # This method only is only called after reaching the max clients num
+        # which means there's no part of the program modifying the SIZE of self.__sending_status
         # so there's no need to use GIL
-        return all(list(map(lambda conn: self.__sendings_status[conn], self.__connections)))
+        return all(list(map(lambda conn: self.__sending_status[conn], self.__connections)))
 
     def __handle_sending_files(self, client):
         addr = self.__get_connection_addr(client)
@@ -300,8 +301,8 @@ class DirSyncSender(ServerConnection):
             # ResetError on Windows, BrokenPipe on Linux and macOS
             # it means the client socket is not available anymore so just remove (not disconnect)
             self.__remove_connection(client)
-            logging.info(f'{Fore.RED}>>>{Fore.RESET} Lost connection with {addr} - {e}')
-            self.__sendings_status[client] = True
+            self.__sending_status[client] = True
+            logging.info(f'{Fore.RED}>>> Lost connection with {addr} - {e}')
             return
         except OSError:
             # This exception raises when keyboardinterupt received
@@ -309,10 +310,10 @@ class DirSyncSender(ServerConnection):
             # and in close method it disconnects with all the clients
             # then there are no client available to send data (this error is caught in sendall_files method)
             # the error: Bad file descriptor
-            self.__sendings_status[client] = True
+            self.__sending_status[client] = True
             return
 
-        self.__sendings_status[client] = True
+        self.__sending_status[client] = True
         self.__disconnect(client, status=TypeContent.SUCCESSFUL)
         self.__remove_connection(client)
         logging.info(f'>>> Successfully sent files to {addr}')
@@ -391,26 +392,30 @@ class DirSyncSender(ServerConnection):
             raise Exception(f'{Fore.RED}>>> Failed to communicate with {addr} - Probably wrong serialization format')
 
         # Refuse to join <= Reaching max allowed clients
-        if self.__reached_max_allow_clients:
-            self.__refuse_connection(connection, error="Max clients reached")
+        if self.__reached_max_allowed_client:
+            error = "Max clients reached"
+            self.__refuse_connection(connection, error=error)
             return {
                 'accepted': False,
                 'exit': False,
-                'address': addr
+                'address': addr,
+                'error': error
             }
         # Refuse to join <= Wrong password
         if not self.rules.is_valid_password(requirements['password']):
-            self.__refuse_connection(connection, error="Invalid password")
+            error = "Invalid password"
+            self.__refuse_connection(connection, error=error)
             return {
                 'accepted': False,
                 'exit': False,
-                'address': addr
+                'address': addr,
+                'error': error
             }
 
         self.__send_symmetric_key_to_client(connection, requirements['public_key'])
         self.__connections.append(connection)
         self.__connections_dict[connection] = addr
-        self.__sendings_status[connection] = False
+        self.__sending_status[connection] = False
         return {
             'accepted': True,
             'connection': connection,
@@ -455,14 +460,14 @@ class DirSyncSender(ServerConnection):
             if not conn['accepted']:
                 if conn['exit']:
                     return
-                logging.info(f'{Fore.RED}>>> Refuse connection to {conn["address"]}')
+                logging.info(f'{Fore.RED}>>> Refuse connection to {conn["address"]} - {conn["error"]}')
             else:
                 self.__init_handle_sending_files_thread(conn['connection'])
                 logging.info(f'>>> Sending files to {conn["address"]}')
 
                 accepted_clients += 1
                 if accepted_clients == self.rules.max_clients:
-                    self.__reached_max_allow_clients = True
+                    self.__reached_max_allowed_client = True
                     exit_thread = threading.Thread(target=self.__exit_when_done)
                     exit_thread.start()
 

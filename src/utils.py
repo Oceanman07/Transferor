@@ -1,6 +1,8 @@
 import os
 import random
 
+from .elements import AfterDirSign, System
+
 
 def convert_bytes(size):
     for i in ["bytes", "KB", "MB", "GB", "TB"]:
@@ -26,3 +28,15 @@ def generate_random_string(length=20):
     special_chrs = '!@#$%^&*()/|`?<>'
     total = lower_case + upper_case + number + special_chrs
     return ''.join(random.choices(total, k=length))
+
+def change_working_dir(directory):
+    os.makedirs(directory, exist_ok=True)
+    os.chdir(directory)
+
+def create_directory(directory):
+    os.makedirs(os.path.join(os.getcwd(), directory), exist_ok=True)
+
+
+def correct_after_directory_sign(path, server_system):
+    # Macos cannot recognize before '\\' is a directory, Windows recognizes '\' is a directory
+    return path.replace(AfterDirSign.WINDOWS, AfterDirSign.UNIX) if server_system == System.WINDOWS else path

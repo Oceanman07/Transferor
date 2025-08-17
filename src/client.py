@@ -9,20 +9,27 @@ import logging
 from colorama import Fore, Style
 
 from . import aes, rsa
-from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializer, TypeContent, AfterDirSign, System
-from .utils import convert_bytes, write_file
+from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializer, TypeContent
+from .utils import change_working_dir, convert_bytes, correct_after_directory_sign, create_directory, write_file
 
 
 class ClientConnection:
     def __init__(self, address_and_port, serializer):
-        self.__connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            self.__connection.connect(address_and_port)
-        except ConnectionRefusedError:
-            raise Exception('Server is not available')
+        self.__connection = self.__init_client_socket()
+        self.__connect_to_server(address_and_port)
 
         self.__serializer = serializer
         self.__symmetric_key = None
+
+    def __init_client_socket(self):
+        return socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+
+    def __connect_to_server(self, address_and_port):
+        try:
+            self.__connection.connect(address_and_port)
+        except ConnectionRefusedError:
+            logging.info('Server is not available')
+            exit()
 
     def init_symmetric_key(self, key):
         self.__symmetric_key = key
@@ -72,33 +79,10 @@ class DirSyncReceiver(ClientConnection):
         self.__total_receiving_file_nums = 0
         self.__writting_large_file = False
         self.__current_large_file_size = 0
+        self.__transfered_files_num = 0
 
     def __init_public_and_private_key(self):
         rsa.generate_public_and_private_key()
-
-    def __correct_after_directory_sign(self, path):
-        # Macos cannot recognize before '\\' is a directory, Windows recognizes '\' is a directory
-        return path.replace(AfterDirSign.WINDOWS, AfterDirSign.UNIX) if self.__server_system == System.WINDOWS else path
-
-    def __write_file(self, data, large_file=False):
-        file_name = self.__correct_after_directory_sign(data['file_name'])
-        file_content = data['file_content'] if not large_file else data['chunk']
-        mode = 'ab' if large_file and self.__writting_large_file else 'wb'
-        try:
-            if self.serializer == Serializer.JSON:
-                file_content = base64.b64decode(file_content)
-            write_file(os.path.join(os.getcwd(), file_name), file_content, mode=mode)
-        except OSError:
-            # this exception raises when trying to write "Icon\r" (Icon file) from macOS
-            logging.info(f'{Fore.RED}>>>{Fore.RESET} Failed to write {file_name}')
-
-    def __make_dir(self, data):
-        dir_name = self.__correct_after_directory_sign(data['dir_name'])
-        os.makedirs(os.path.join(os.getcwd(), dir_name), exist_ok=True)
-
-    def __change_dir(self, directory):
-        os.makedirs(directory, exist_ok=True)
-        os.chdir(directory)
 
     def __decrypt_symmetric_key(self, encrypted_symmetric_key):
         private_pem_key = rsa.get_private_pem_key()
@@ -133,14 +117,14 @@ class DirSyncReceiver(ClientConnection):
         self.send_data(data)
 
     def login(self, password):
-        # First receive the server's public key to protect the password
         try:
+            # first receive the server's public key to protect the password
             server_public_key = self.__recv_server_public_key()
         except pickle.UnpicklingError:
-            logging.info(f'{Fore.RED}Invalid serialization format - Server probably uses JSON')
+            logging.info(f'Invalid serialization format - Server probably uses JSON')
             exit()
         except UnicodeDecodeError:
-            logging.info(f'{Fore.RED}Invalid serialization format - Server probably uses PICKLE')
+            logging.info(f'Invalid serialization format - Server probably uses PICKLE')
             exit()
 
         self.__send_requirements(server_public_key, password)
@@ -154,13 +138,37 @@ class DirSyncReceiver(ClientConnection):
         symmetric_key = self.__decrypt_symmetric_key(server_response['encrypted_symmetric_key'])
         self.init_symmetric_key(symmetric_key)
 
+    def __write_file(self, data, large_file=False):
+        file_name = correct_after_directory_sign(data['file_name'], self.__server_system)
+        file_content = data['file_content'] if not large_file else data['chunk']
+        mode = 'ab' if large_file and self.__writting_large_file else 'wb'
+
+        if self.serializer == Serializer.JSON:
+            file_content = base64.b64decode(file_content)
+
+        try:
+            write_file(os.path.join(os.getcwd(), file_name), file_content, mode=mode)
+        except OSError:
+            # this exception raises when trying to write "Icon\r" (Icon directory file) from macOS
+            logging.info(f'{Fore.RED}>>> Failed to write {file_name}')
+
+    def __log_written_file(self, file_name, file_size):
+        self.__transfered_files_num += 1
+        logging.info(f'{Style.BRIGHT}Transfered [{str(self.__transfered_files_num).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {file_name}: {convert_bytes(file_size)}')
+
+    def __log_during_writting_large_file(self, file_name, file_size, chunk_size):
+        self.__current_large_file_size += chunk_size
+        logging.info(f'{Style.BRIGHT}Transfering{" " * (8 + 2 * len(str(self.__total_receiving_file_nums)))}{Style.RESET_ALL}{file_name}: {convert_bytes(self.__current_large_file_size)}/{convert_bytes(file_size)}')
+
     def run(self):
-        transfered_file_nums = 0
         while True:
             try:
                 data = self.recv_data()
             except struct.error:
-                logging.info(f'{Fore.RED}>>> Lost connection to server')
+                # This exception raises when server suddenly closes
+                # by closing Terminal (running tab), power off, network issue
+                # not by actively pressing Ctrl+C (Server will send close signal)
+                logging.info(f'{Fore.RED}>>> Lost connection to server - Server probably crashed')
                 return
 
             if data['content_type'] == TypeContent.SERVER_INFO:
@@ -168,27 +176,27 @@ class DirSyncReceiver(ClientConnection):
                 self.__total_receiving_file_nums = data['total_files']
                 if self.__create_new_directory:
                     root_directory_name = data['root_name']
-                    self.__change_dir(root_directory_name)
+                    change_working_dir(root_directory_name)
+
+                logging.info(f'>>> Start receiving {data["total_files"]} files ({convert_bytes(data["total_size"])})')
 
             elif data['content_type'] == TypeContent.FILE:
                 if not data['is_large_file']:
                     self.__write_file(data)
-                    transfered_file_nums += 1
-                    logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}: {convert_bytes(data["file_size"])}')
+                    self.__log_written_file(data['file_name'], data['file_size'])
                 else:
                     if data['done']:
                         self.__writting_large_file = False
                         self.__current_large_file_size = 0
-                        transfered_file_nums += 1
-                        logging.info(f'{Fore.CYAN}Transfered [{str(transfered_file_nums).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {data["file_name"]}: {convert_bytes(data["file_size"])}')
+                        self.__log_written_file(data['file_name'], data['file_size'])
                     else:
                         self.__writting_large_file = True
                         self.__write_file(data, large_file=True)
-                        self.__current_large_file_size += data['chunk_size']
-                        logging.info(f'{Fore.CYAN}Transfering{" " * (8 + 2 * len(str(self.__total_receiving_file_nums)))}{Style.RESET_ALL}{data["file_name"]}: {convert_bytes(self.__current_large_file_size)}/{convert_bytes(data["file_size"])}')
+                        self.__log_during_writting_large_file(data['file_name'], data['file_size'], data['chunk_size'])
 
             elif data['content_type'] == TypeContent.DIRECTORY:
-                self.__make_dir(data)
+                directory_name = correct_after_directory_sign(data['dir_name'], self.__server_system)
+                create_directory(directory_name)
 
             elif data['content_type'] == TypeContent.CLOSE_SIGNAL:
                 logging.info(f'{Fore.RED}>>> Server is closed')
