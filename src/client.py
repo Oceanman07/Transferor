@@ -126,6 +126,8 @@ class DirSyncReceiver(ClientConnection):
             logging.info(f'Invalid serialization format - Server probably uses PICKLE')
             exit()
 
+        # send password (encrypted by server public key)
+        # and client public key (to encrypt aes key if server accepts)
         self.__send_requirements(server_public_key, password)
 
         server_response = self.recv_data(is_encrypted=False)

@@ -37,6 +37,6 @@ def create_directory(directory):
     os.makedirs(os.path.join(os.getcwd(), directory), exist_ok=True)
 
 
-def correct_after_directory_sign(path, server_system):
+def correct_after_directory_sign(path, system):
     # Macos cannot recognize before '\\' is a directory, Windows recognizes '\' is a directory
-    return path.replace(AfterDirSign.WINDOWS, AfterDirSign.UNIX) if server_system == System.WINDOWS else path
+    return path.replace(AfterDirSign.WINDOWS, AfterDirSign.UNIX) if system == System.WINDOWS else path
