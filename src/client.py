@@ -19,7 +19,22 @@ class ClientConnection:
         self.__connect_to_server(address_and_port)
 
         self.__serializer = serializer
+        self.__private_key, self.__public_key = rsa.generate_keys()
         self.__symmetric_key = None
+
+    @property
+    def serializer(self):
+        return self.__serializer
+
+    @property
+    def private_key(self):
+        return self.__private_key
+
+    @property
+    def public_key(self):
+        if self.serializer == Serializer.JSON:
+            return self.__public_key.decode()
+        return self.__public_key
 
     def __init_client_socket(self):
         return socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -33,10 +48,6 @@ class ClientConnection:
 
     def init_symmetric_key(self, key):
         self.__symmetric_key = key
-
-    @property
-    def serializer(self):
-        return self.__serializer
 
     def send_data(self, data):
         if self.serializer == Serializer.PICKLE:
@@ -73,7 +84,6 @@ class ClientConnection:
 class DirSyncReceiver(ClientConnection):
     def __init__(self, address_and_port, serializer, create_new_directory=False):
         super().__init__(address_and_port, serializer)
-        self.__init_public_and_private_key()
         self.__create_new_directory = create_new_directory
         self.__server_system = None
         self.__total_receiving_file_nums = 0
@@ -81,40 +91,32 @@ class DirSyncReceiver(ClientConnection):
         self.__current_large_file_size = 0
         self.__transfered_files_num = 0
 
-    def __init_public_and_private_key(self):
-        rsa.generate_public_and_private_key()
-
     def __decrypt_symmetric_key(self, encrypted_symmetric_key):
-        private_pem_key = rsa.get_private_pem_key()
-        private_key = rsa.load_private_key(private_pem_key)
-
         if self.serializer == Serializer.JSON:
             encrypted_symmetric_key = base64.b64decode(encrypted_symmetric_key)
 
-        return rsa.decrypt(private_key, encrypted_symmetric_key)
-
-    def __recv_server_public_key(self):
-        data = self.recv_data(is_encrypted=False)
-        server_public_pem_key = data['public_pem_key']
-
-        if self.serializer == Serializer.JSON:
-            server_public_pem_key = data['public_pem_key'].encode()
-
-        return rsa.load_public_key(server_public_pem_key)
+        return rsa.decrypt(self.private_key, encrypted_symmetric_key)
 
     def __send_requirements(self, server_public_key, password):
         encrypted_password = rsa.encrypt(server_public_key, password.encode())
-        public_pem_key = rsa.get_public_pem_key()
 
         if self.serializer == Serializer.JSON:
             encrypted_password = base64.b64encode(encrypted_password).decode()
-            public_pem_key = public_pem_key.decode()
 
         data = {
             'encrypted_password': encrypted_password,
-            'public_pem_key': public_pem_key
+            'client_public_key': self.public_key
         }
         self.send_data(data)
+
+    def __recv_server_public_key(self):
+        data = self.recv_data(is_encrypted=False)
+        server_public_key = data['server_public_key']
+
+        if self.serializer == Serializer.JSON:
+            server_public_key = server_public_key.encode()
+
+        return server_public_key
 
     def login(self, password):
         try:

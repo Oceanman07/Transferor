@@ -102,15 +102,22 @@ class ServerConnection:
         self.__bind(address_and_port)
 
         self.__rules = rules
+        self.__private_key, self.__public_key = rsa.generate_keys()
         self.__symmetric_key = aes.generate_key()
-
-    @property
-    def symmetric_key(self):
-        return self.__symmetric_key
 
     @property
     def rules(self):
         return self.__rules
+
+    @property
+    def private_key(self):
+        return self.__private_key
+
+    @property
+    def public_key(self):
+        if self.rules.serializer == Serializer.JSON:
+            return self.__public_key.decode()
+        return self.__public_key
 
     def __init_socket(self):
         return socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -132,7 +139,7 @@ class ServerConnection:
         return self.__server.accept()
 
     def send_symmetric_key_to_client(self, connection, client_public_key):
-        encrypted_symmetric_key = rsa.encrypt(client_public_key, self.symmetric_key)
+        encrypted_symmetric_key = rsa.encrypt(client_public_key, self.__symmetric_key)
 
         if self.rules.serializer == Serializer.JSON:
             encrypted_symmetric_key = base64.b64encode(encrypted_symmetric_key).decode()
@@ -143,14 +150,9 @@ class ServerConnection:
         }
         self.send_data(connection, data, encrypt=False)
 
-    def send_server_pubic_pem_key(self, connection):
-        public_pem_key = rsa.get_public_pem_key()
-
-        if self.rules.serializer == Serializer.JSON:
-            public_pem_key = public_pem_key.decode()
-
+    def send_server_pubic_key(self, connection):
         data = {
-            'public_pem_key': public_pem_key
+            'server_public_key': self.public_key
         }
         self.send_data(connection, data, encrypt=False)
 
@@ -190,16 +192,12 @@ class ServerConnection:
 class DirSyncSender(ServerConnection):
     def __init__(self, address_and_port, rules: Rules):
         super().__init__(address_and_port, rules)
-        self.__init_public_and_private_keys()
         self.__sending_files_num, self.__sending_files_size = self.__get_sending_files_info(self.rules.root_directory)
 
         self.__connections = []
         self.__connections_dict = {}
         self.__sending_status = {}
         self.__reached_max_allowed_client = False
-
-    def __init_public_and_private_keys(self):
-        rsa.generate_public_and_private_key()
 
     def __get_sending_files_info(self, root_directory, current_files_num=0, total_size=0):
         for path in os.listdir(root_directory):
@@ -346,22 +344,20 @@ class DirSyncSender(ServerConnection):
         thread.start()
 
     def __decrypt_client_password(self, encrypted_password):
-        private_pem_key = rsa.get_private_pem_key()
-        private_key = rsa.load_private_key(private_pem_key)
-        return rsa.decrypt(private_key, encrypted_password).decode()
+        return rsa.decrypt(self.private_key, encrypted_password).decode()
 
     def __recv_requirements(self, client):
         requirements = self.recv_data(client)
         encrypted_password = requirements['encrypted_password']
-        public_pem_key = requirements['public_pem_key']
+        client_public_key = requirements['client_public_key']
 
         if self.rules.serializer == Serializer.JSON:
             encrypted_password = base64.b64decode(encrypted_password)
-            public_pem_key = requirements['public_pem_key'].encode()
+            client_public_key = client_public_key.encode()
 
         return {
             'password': self.__decrypt_client_password(encrypted_password),
-            'public_key': rsa.load_public_key(public_pem_key)
+            'client_public_key': client_public_key
         }
 
     def __handle_login_request(self, client):
@@ -383,7 +379,7 @@ class DirSyncSender(ServerConnection):
             return result
 
         result['accepted'] = True
-        result['client_public_key'] = requirements['public_key']
+        result['client_public_key'] = requirements['client_public_key']
         return result
 
     def __show_server_rules(self):
@@ -417,7 +413,7 @@ class DirSyncSender(ServerConnection):
         while True:
             try:
                 connection, addr = self.accept_connection()
-                self.send_server_pubic_pem_key(connection)
+                self.send_server_pubic_key(connection)
             except (ConnectionAbortedError, OSError):
                 # This exception raises when reaching max clients
                 # which exits the program when succesfully sent files to all the clients
