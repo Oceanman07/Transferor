@@ -8,6 +8,7 @@ import logging
 
 from colorama import Fore, Style
 
+from .rules import ClientRules
 from . import aes, rsa
 from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializer, TypeContent
 from .utils import change_working_dir, convert_bytes, correct_after_directory_sign, create_directory, write_file
@@ -23,16 +24,12 @@ class ClientConnection:
         self.__symmetric_key = None
 
     @property
-    def serializer(self):
-        return self.__serializer
-
-    @property
     def private_key(self):
         return self.__private_key
 
     @property
     def public_key(self):
-        if self.serializer == Serializer.JSON:
+        if self.__serializer == Serializer.JSON:
             return self.__public_key.decode()
         return self.__public_key
 
@@ -50,9 +47,9 @@ class ClientConnection:
         self.__symmetric_key = key
 
     def send_data(self, data):
-        if self.serializer == Serializer.PICKLE:
+        if self.__serializer == Serializer.PICKLE:
             serialized_data = pickle.dumps(data)
-        elif self.serializer == Serializer.JSON:
+        elif self.__serializer == Serializer.JSON:
             serialized_data = json.dumps(data).encode()
 
         prefix_length = struct.pack(STRUCT_FORMAT, len(serialized_data))
@@ -62,9 +59,9 @@ class ClientConnection:
         if is_encrypted:
             data = aes.decrypt(self.__symmetric_key, data)
 
-        if self.serializer == Serializer.PICKLE:
+        if self.__serializer == Serializer.PICKLE:
             return pickle.loads(data)
-        elif self.serializer == Serializer.JSON:
+        elif self.__serializer == Serializer.JSON:
             return json.loads(data.decode())
 
     def recv_data(self, is_encrypted=True):
@@ -82,9 +79,9 @@ class ClientConnection:
         self.__connection.close()
 
 class DirSyncReceiver(ClientConnection):
-    def __init__(self, address_and_port, serializer, create_new_directory=False):
-        super().__init__(address_and_port, serializer)
-        self.__create_new_directory = create_new_directory
+    def __init__(self, address_and_port, rules: ClientRules):
+        self.__rules = rules
+        super().__init__(address_and_port, self.__rules.serializer)
         self.__server_system = None
         self.__total_receiving_file_nums = 0
         self.__writting_large_file = False
@@ -92,7 +89,7 @@ class DirSyncReceiver(ClientConnection):
         self.__transfered_files_num = 0
 
     def __decrypt_symmetric_key(self, encrypted_symmetric_key):
-        if self.serializer == Serializer.JSON:
+        if self.__rules.serializer == Serializer.JSON:
             encrypted_symmetric_key = base64.b64decode(encrypted_symmetric_key)
 
         return rsa.decrypt(self.private_key, encrypted_symmetric_key)
@@ -100,7 +97,7 @@ class DirSyncReceiver(ClientConnection):
     def __send_requirements(self, server_public_key, password):
         encrypted_password = rsa.encrypt(server_public_key, password.encode())
 
-        if self.serializer == Serializer.JSON:
+        if self.__rules.serializer == Serializer.JSON:
             encrypted_password = base64.b64encode(encrypted_password).decode()
 
         data = {
@@ -113,7 +110,7 @@ class DirSyncReceiver(ClientConnection):
         data = self.recv_data(is_encrypted=False)
         server_public_key = data['server_public_key']
 
-        if self.serializer == Serializer.JSON:
+        if self.__rules.serializer == Serializer.JSON:
             server_public_key = server_public_key.encode()
 
         return server_public_key
@@ -145,7 +142,7 @@ class DirSyncReceiver(ClientConnection):
         file_content = data['file_content'] if not large_file else data['chunk']
         mode = 'ab' if large_file and self.__writting_large_file else 'wb'
 
-        if self.serializer == Serializer.JSON:
+        if self.__rules.serializer == Serializer.JSON:
             file_content = base64.b64decode(file_content)
 
         try:
@@ -176,7 +173,7 @@ class DirSyncReceiver(ClientConnection):
             if data['content_type'] == TypeContent.SERVER_INFO:
                 self.__server_system = data['system']
                 self.__total_receiving_file_nums = data['total_files']
-                if self.__create_new_directory:
+                if self.__rules.is_create_new_directory:
                     root_directory_name = data['root_name']
                     change_working_dir(root_directory_name)
 

@@ -22,7 +22,7 @@ def parse_args():
         help=f'Specify the port (default: {DEFAULT_PORT})')
 
     parser.add_argument('-p', '--password', dest='password', default='None',
-        help='Password for verifying (Optional)')
+        help='Password for verifying (default: None)')
 
     parser.add_argument('-mc', '--max-clients', dest='max_clients', type=int, default=DEFAULT_MAX_CLIENTS,
         help=f'Maximum numbers of recievers (default: {DEFAULT_MAX_CLIENTS})')

@@ -3,7 +3,8 @@ import logging
 from colorama import Style, Fore
 
 from src.parser import parse_args
-from src.server import DirSyncSender, Rules
+from src.rules import ServerRules, ClientRules
+from src.server import DirSyncSender
 from src.client import DirSyncReceiver
 
 
@@ -16,7 +17,7 @@ def config_logging():
     )
 
 def run_sender(args):
-    rules = Rules(
+    rules = ServerRules(
         serializer=args.serializer,
         password=args.password,
         max_clients=args.max_clients,
@@ -34,7 +35,11 @@ def run_sender(args):
         sender.close()
 
 def run_receiver(args):
-    receiver = DirSyncReceiver((args.hostname, args.port), serializer=args.serializer, create_new_directory=args.create_new_directory)
+    rules = ClientRules(
+        serializer=args.serializer,
+        is_create_new_directory=args.create_new_directory
+    )
+    receiver = DirSyncReceiver((args.hostname, args.port), rules)
     try:
         receiver.login(args.password)
         receiver.run()
