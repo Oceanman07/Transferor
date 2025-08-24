@@ -45,6 +45,9 @@ def parse_args():
     parser.add_argument('--serializer', dest='serializer', default=Serializer.PICKLE, choices=[Serializer.PICKLE, Serializer.JSON],
         help='Serialization format: pickle or json (default: pickle)')
 
+    parser.add_argument('-v', '--verbose', dest='verbose', action='store_true',
+        help='Enable detailed logging')
+
     args = parser.parse_args()
     check_args(args, parser)
 

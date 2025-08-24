@@ -21,10 +21,11 @@ def run_sender(args):
         serializer=args.serializer,
         password=args.password,
         max_clients=args.max_clients,
-        max_size=args.max_size,
         excluded_directories=args.excluded_directories,
         excluded_files=args.excluded_files,
-        excluded_file_suffixes=args.excluded_file_suffixes
+        excluded_file_suffixes=args.excluded_file_suffixes,
+        max_size=args.max_size,
+        verbose=args.verbose
     )
     sender = DirSyncSender((args.hostname, args.port), rules)
     try:

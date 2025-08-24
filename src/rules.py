@@ -5,16 +5,17 @@ from .elements import AfterDirSign
 
 
 class ServerRules:
-    def __init__(self, serializer, password, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size):
+    def __init__(self, serializer, password, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size, verbose):
         self.__serializer = serializer
         self.__root_directory = "."
         self.__server_system = platform.system()
         self.__password = password
         self.__max_clients = max_clients
-        self.__max_size = max_size
         self.__excluded_directories = excluded_directories
         self.__excluded_files = excluded_files
         self.__excluded_file_suffixes = excluded_file_suffixes
+        self.__max_size = max_size
+        self.__verbose = verbose
 
     @property
     def serializer(self):
@@ -80,6 +81,9 @@ class ServerRules:
         if not self.__is_valid_size(file):
             return False
         return True
+
+    def is_verbose(self):
+        return self.__verbose
 
 class ClientRules:
     def __init__(self, serializer, is_create_new_directory):

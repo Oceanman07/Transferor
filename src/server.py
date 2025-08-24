@@ -8,7 +8,7 @@ import time
 import logging
 import threading
 
-from colorama import Fore
+from colorama import Fore, Style
 
 from .rules import ServerRules
 from . import aes, rsa
@@ -110,7 +110,7 @@ class ServerConnection:
 class DirSyncSender(ServerConnection):
     def __init__(self, address_and_port, rules: ServerRules):
         self.__rules = rules
-        super().__init__(address_and_port, rules.serializer)
+        super().__init__(address_and_port, self.__rules.serializer)
         self.__connections = []
         self.__sending_files_num, self.__sending_files_size = self.__get_sending_files_info(self.__rules.root_directory)
         self.__connections_dict = {}
@@ -149,16 +149,22 @@ class DirSyncSender(ServerConnection):
 
     def __handle_small_file(self, client, file_path):
         file_content = read_file(file_path)
+        file_size = len(file_content)
+
         if self.__rules.serializer == Serializer.JSON:
             file_content = base64.b64encode(file_content).decode()
+
         data = {
             "content_type": TypeContent.FILE,
             "is_large_file": False,
             "file_name": AfterDirSign.SIGN.join(file_path.split(AfterDirSign.SIGN)[1:]),
             "file_content": file_content,
-            "file_size": os.path.getsize(file_path)
+            "file_size": file_size
         }
         self.send_data(client, data)
+
+        if self.__rules.is_verbose():
+            logging.info(f'>>> Sent {self.__get_connection_addr(client)} file=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(file_size)}')
 
     def __handle_large_file(self, client, file_path):
         data = {
@@ -183,10 +189,16 @@ class DirSyncSender(ServerConnection):
                 data['chunk'] = chunk
                 self.send_data(client, data)
 
+                if self.__rules.is_verbose():
+                    logging.info(f'>>> Sent {self.__get_connection_addr(client)} chunk=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(data["chunk_size"])}/{convert_bytes(data["file_size"])}')
+
         data.pop('chunk')
         data.pop('chunk_size')
         data['done'] = True
         self.send_data(client, data)
+
+        if self.__rules.is_verbose():
+            logging.info(f'>>> Sent {self.__get_connection_addr(client)} file=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(data["file_size"])}')
 
     def __sendall_files(self, client, root_directory):
         for path in os.listdir(root_directory):
