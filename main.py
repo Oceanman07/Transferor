@@ -38,11 +38,11 @@ def run_sender(args):
 def run_receiver(args):
     rules = ClientRules(
         serializer=args.serializer,
+        password=args.password,
         is_create_new_directory=args.create_new_directory
     )
     receiver = DirSyncReceiver((args.hostname, args.port), rules)
     try:
-        receiver.login(args.password)
         receiver.run()
     except KeyboardInterrupt:
         logging.info('\nKeyboardInterupt received')

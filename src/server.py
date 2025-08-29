@@ -1,3 +1,4 @@
+from enum import pickle_by_enum_name
 import os
 import socket
 import pickle
@@ -25,7 +26,7 @@ class ServerConnection:
         self.__serializer = serializer
 
         self.__private_key, self.__public_key = rsa.generate_keys()
-        self.__symmetric_key = aes.generate_key()
+        self.__symmetric_keys = {} # hold clients symmetric_key
 
     @property
     def private_key(self):
@@ -56,38 +57,26 @@ class ServerConnection:
     def accept_connection(self):
         return self.__server.accept()
 
-    def send_symmetric_key_to_client(self, connection, client_public_key):
-        encrypted_symmetric_key = rsa.encrypt(client_public_key, self.__symmetric_key)
+    def set_symmetric_key(self, connection, symmetric_key):
+        self.__symmetric_keys[connection] = symmetric_key
 
-        if self.__serializer == Serializer.JSON:
-            encrypted_symmetric_key = base64.b64encode(encrypted_symmetric_key).decode()
+    def get_symmetric_key(self, connection):
+        return self.__symmetric_keys[connection]
 
-        data = {
-            'accepted': True,
-            'encrypted_symmetric_key': encrypted_symmetric_key
-        }
-        self.send_data(connection, data, encrypt=False)
+    def remove_symmetric_key(self, connection):
+        self.__symmetric_keys.pop(connection)
 
-    def send_server_pubic_key(self, connection):
-        data = {
-            'server_public_key': self.public_key
-        }
-        self.send_data(connection, data, encrypt=False)
-
-    def __pack_data(self, data, encrypt=True):
+    def send_data(self, connection, data, encrypt=True):
         if self.__serializer == Serializer.PICKLE:
             serialized_data = pickle.dumps(data)
         elif self.__serializer == Serializer.JSON:
             serialized_data = json.dumps(data).encode()
 
         if encrypt:
-            serialized_data = aes.encrypt(self.__symmetric_key, serialized_data)
+            serialized_data = aes.encrypt(self.get_symmetric_key(connection), serialized_data)
         length_prefix = struct.pack(STRUCT_FORMAT, len(serialized_data))
-        return length_prefix + serialized_data
 
-    def send_data(self, connection, data, encrypt=True):
-        packed_data = self.__pack_data(data, encrypt=encrypt)
-        connection.sendall(packed_data)
+        connection.sendall(length_prefix + serialized_data)
 
     def recv_data(self, connection):
         length_prefix = connection.recv(STRUCT_PACKED_LENGTH)
@@ -139,7 +128,7 @@ class DirSyncSender(ServerConnection):
 
     def __send_server_info(self, client):
         info = {
-            'content_type': TypeContent.SERVER_INFO,
+            'accepted': True,
             'system': self.__rules.server_system, # sending server system to track the after directory sign
             'root_name': self.__rules.root_directory_name,
             'total_files': self.__sending_files_num,
@@ -236,15 +225,8 @@ class DirSyncSender(ServerConnection):
         list(map(self.__disconnect, self.__connections))
         super().close()
 
-    def __is_done(self):
-        # This method only is only called after reaching the max clients num
-        # which means there's no part of the program modifying the SIZE of self.__sending_status
-        # so there's no need to use GIL
-        return all(list(map(lambda conn: self.__sending_status[conn], self.__connections)))
-
     def __handle_sending_files(self, client):
         addr = self.__get_connection_addr(client)
-        self.__send_server_info(client)
         try:
             self.__sendall_files(client, self.__rules.root_directory)
         except (ConnectionResetError, BrokenPipeError) as e:
@@ -273,29 +255,31 @@ class DirSyncSender(ServerConnection):
         thread = threading.Thread(target=self.__handle_sending_files, args=(client,))
         thread.start()
 
-    def __decrypt_client_password(self, encrypted_password):
-        return rsa.decrypt(self.private_key, encrypted_password).decode()
-
-    def __recv_requirements(self, client):
-        requirements = self.recv_data(client)
-        encrypted_password = requirements['encrypted_password']
-        client_public_key = requirements['client_public_key']
+    def __recv_login_data(self, client):
+        data = self.recv_data(client)
+        encrypted_login_data = data['encrypted_login_data']
 
         if self.__rules.serializer == Serializer.JSON:
-            encrypted_password = base64.b64decode(encrypted_password)
-            client_public_key = client_public_key.encode()
+            encrypted_login_data = base64.b64decode(encrypted_login_data)
+
+        serialized_login_data = rsa.decrypt(self.private_key, encrypted_login_data)
+        if self.__rules.serializer == Serializer.PICKLE:
+            login_data = pickle.loads(serialized_login_data)
+        elif self.__rules.serializer == Serializer.JSON:
+            login_data = json.loads(serialized_login_data.decode())
 
         return {
-            'password': self.__decrypt_client_password(encrypted_password),
-            'client_public_key': client_public_key
+            'password': login_data['password'],
+            'symmetric_key': login_data['symmetric_key'] if self.__rules.serializer == Serializer.PICKLE else base64.b64decode(login_data['symmetric_key'])
         }
 
     def __handle_login_request(self, client):
-        requirements = self.__recv_requirements(client)
+        login_data = self.__recv_login_data(client)
 
         # default result
         result = {
             'accepted': False,
+            'symmetric_key': login_data['symmetric_key']
         }
 
         # refuse to join <= reaching max allowed clients
@@ -304,12 +288,11 @@ class DirSyncSender(ServerConnection):
             return result
 
         # Refuse to join <= Wrong password
-        if not self.__rules.is_valid_password(requirements['password']):
+        if not self.__rules.is_valid_password(login_data['password']):
             result['error'] = 'Invalid password'
             return result
 
         result['accepted'] = True
-        result['client_public_key'] = requirements['client_public_key']
         return result
 
     def __show_server_rules(self):
@@ -327,12 +310,24 @@ class DirSyncSender(ServerConnection):
         if self.__rules.excluded_file_suffixes:
             logging.info(f'Excluded file suffixes: {self.__rules.excluded_file_suffixes}')
 
+    def __is_done(self):
+        # This method only is only called after reaching the max clients num
+        # which means there's no part of the program modifying the SIZE of self.__sending_status
+        # so there's no need to use GIL
+        return all(list(map(lambda conn: self.__sending_status[conn], self.__connections)))
+
     def __exit_when_done(self):
         while True:
             if self.__is_done():
                 super().close()
                 exit()
             time.sleep(1)
+
+    def __send_server_pubic_key(self, connection):
+        data = {
+            'server_public_key': self.public_key
+        }
+        self.send_data(connection, data, encrypt=False)
 
     def run(self):
         self.__show_server_rules()
@@ -343,7 +338,7 @@ class DirSyncSender(ServerConnection):
         while True:
             try:
                 connection, addr = self.accept_connection()
-                self.send_server_pubic_key(connection)
+                self.__send_server_pubic_key(connection)
             except (ConnectionAbortedError, OSError):
                 # This exception raises when reaching max clients
                 # which exits the program when succesfully sent files to all the clients
@@ -358,16 +353,21 @@ class DirSyncSender(ServerConnection):
                 logging.info(f'{Fore.RED}>>> Failed to communicate with {addr} - Probably wrong serialization format')
                 continue
 
+            self.set_symmetric_key(connection, result['symmetric_key'])
+
             if not result['accepted']:
-                self.send_data(connection, result, encrypt=False)
+                # login failed -> send failed result to tell client to exit
+                result.pop('symmetric_key')
+                self.send_data(connection, result)
+                self.remove_symmetric_key(connection)
                 logging.info(f'{Fore.RED}>>> Refuse connection to {addr} - {result["error"]}')
             else:
                 self.__connections.append(connection)
                 self.__connections_dict[connection] = addr
                 self.__sending_status[connection] = False
-                self.send_symmetric_key_to_client(connection, result['client_public_key'])
+                # login succesfully -> send server info to prepare receiving files
+                self.__send_server_info(connection)
 
-                # start sending files to valid client
                 self.__init_handle_sending_files_thread(connection)
                 logging.info(f'>>> Sending files to {addr}')
 

@@ -86,13 +86,18 @@ class ServerRules:
         return self.__verbose
 
 class ClientRules:
-    def __init__(self, serializer, is_create_new_directory):
+    def __init__(self, serializer, password, is_create_new_directory):
         self.__serializer = serializer
+        self.__password = password
         self.__is_create_new_directory = is_create_new_directory
 
     @property
     def serializer(self):
         return self.__serializer
+
+    @property
+    def password(self):
+        return self.__password
 
     @property
     def is_create_new_directory(self):
