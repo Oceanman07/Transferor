@@ -10,8 +10,8 @@ from colorama import Fore, Style
 
 from .rules import ClientRules
 from . import aes, rsa
-from .elements import STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializer, TypeContent
-from .utils import change_working_dir, convert_bytes, correct_after_directory_sign, create_directory, write_file
+from .elements import Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH
+from .utils import change_working_dir, convert_bytes, correct_path_separator, create_directory, write_file
 
 
 class ClientConnection:
@@ -71,8 +71,8 @@ class DirSyncReceiver(ClientConnection):
         super().__init__(address_and_port, self.__rules.serializer)
         self.__server_public_key = None
         self.__server_system = None
-        self.__total_receiving_file_nums = 0
-        self.__writting_large_file = False
+        self.__total_receiving_files_num = 0
+        self.__is_writting_large_file = False
         self.__current_large_file_size = 0
         self.__transfered_files_num = 0
 
@@ -105,10 +105,12 @@ class DirSyncReceiver(ClientConnection):
         )
         return self.recv_data()
 
-    def __write_file(self, data, large_file=False):
-        file_name = correct_after_directory_sign(data['file_name'], self.__server_system)
-        file_content = data['file_content'] if not large_file else data['chunk']
-        mode = 'ab' if large_file and self.__writting_large_file else 'wb'
+    def __write_file(self, data, is_large_file=False):
+        file_name = correct_path_separator(data['file_name'], self.__server_system)
+        file_content = data['chunk'] if is_large_file else data['file_content']
+        # Check if the file is large and also in writting process -> continue writting mode='ab'
+        # if not in writting process -> write a new file mode='wb'
+        mode = 'ab' if is_large_file and self.__is_writting_large_file else 'wb'
 
         if self.__rules.serializer == Serializer.JSON:
             file_content = base64.b64decode(file_content)
@@ -121,11 +123,11 @@ class DirSyncReceiver(ClientConnection):
 
     def __log_written_file(self, file_name, file_size):
         self.__transfered_files_num += 1
-        logging.info(f'{Style.BRIGHT}Transfered [{str(self.__transfered_files_num).zfill(len(str(self.__total_receiving_file_nums)))}/{self.__total_receiving_file_nums}]{Style.RESET_ALL}     {file_name}: {convert_bytes(file_size)}')
+        logging.info(f'{Style.BRIGHT}Transfered [{str(self.__transfered_files_num).zfill(len(str(self.__total_receiving_files_num)))}/{self.__total_receiving_files_num}]{Style.RESET_ALL}     {file_name}: {convert_bytes(file_size)}')
 
     def __log_during_writting_large_file(self, file_name, file_size, chunk_size):
         self.__current_large_file_size += chunk_size
-        logging.info(f'{Style.BRIGHT}Transfering{" " * (8 + 2 * len(str(self.__total_receiving_file_nums)))}{Style.RESET_ALL}{file_name}: {convert_bytes(self.__current_large_file_size)}/{convert_bytes(file_size)}')
+        logging.info(f'{Style.BRIGHT}Transfering{" " * (8 + 2 * len(str(self.__total_receiving_files_num)))}{Style.RESET_ALL}{file_name}: {convert_bytes(self.__current_large_file_size)}/{convert_bytes(file_size)}')
 
     def __handle_receiving_files(self):
         while True:
@@ -144,16 +146,16 @@ class DirSyncReceiver(ClientConnection):
                     self.__log_written_file(data['file_name'], data['file_size'])
                 else:
                     if data['done']:
-                        self.__writting_large_file = False
+                        self.__is_writting_large_file = False
                         self.__current_large_file_size = 0
                         self.__log_written_file(data['file_name'], data['file_size'])
                     else:
-                        self.__writting_large_file = True
-                        self.__write_file(data, large_file=True)
+                        self.__is_writting_large_file = True
+                        self.__write_file(data, is_large_file=True)
                         self.__log_during_writting_large_file(data['file_name'], data['file_size'], data['chunk_size'])
 
             elif data['content_type'] == TypeContent.DIRECTORY:
-                directory_name = correct_after_directory_sign(data['dir_name'], self.__server_system)
+                directory_name = correct_path_separator(data['dir_name'], self.__server_system)
                 create_directory(directory_name)
 
             elif data['content_type'] == TypeContent.CLOSE_SIGNAL:
@@ -185,7 +187,7 @@ class DirSyncReceiver(ClientConnection):
         logging.info(f'>>> Start receiving {response["total_files"]} files ({convert_bytes(response["total_size"])})')
 
         self.__server_system = response['system']
-        self.__total_receiving_file_nums = response['total_files']
+        self.__total_receiving_files_num = response['total_files']
         if self.__rules.is_create_new_directory:
             root_directory_name = response['root_name']
             change_working_dir(root_directory_name)

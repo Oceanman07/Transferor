@@ -1,25 +1,25 @@
 import os
 import platform
 
-from .elements import AfterDirSign
+from .elements import PathSeparator
 
 
 class ServerRules:
-    def __init__(self, serializer, password, max_clients, excluded_directories, excluded_files, excluded_file_suffixes, max_size, verbose):
-        self.__serializer = serializer
-        self.__root_directory = "."
+    def __init__(self, serializer, password, max_clients, max_size, excluded_directories, excluded_files, excluded_file_suffixes, verbose):
         self.__server_system = platform.system()
+        self.__root_directory = "."
+        self.__serializer = serializer
         self.__password = password
         self.__max_clients = max_clients
+        self.__max_size = max_size
         self.__excluded_directories = excluded_directories
         self.__excluded_files = excluded_files
         self.__excluded_file_suffixes = excluded_file_suffixes
-        self.__max_size = max_size
         self.__verbose = verbose
 
     @property
-    def serializer(self):
-        return self.__serializer
+    def server_system(self):
+        return self.__server_system
 
     @property
     def root_directory(self):
@@ -27,11 +27,11 @@ class ServerRules:
 
     @property
     def root_directory_name(self):
-        return os.getcwd().split(AfterDirSign.SIGN)[-1]
+        return os.getcwd().split(PathSeparator.SIGN)[-1]
 
     @property
-    def server_system(self):
-        return self.__server_system
+    def serializer(self):
+        return self.__serializer
 
     @property
     def password(self):

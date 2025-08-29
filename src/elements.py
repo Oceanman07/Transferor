@@ -32,7 +32,7 @@ class System:
     LINUX = 'Linux'
     WINDOWS = 'Windows'
 
-class AfterDirSign:
+class PathSeparator:
     SIGN = '/' if platform.system() in (System.MACOS, System.LINUX) else '\\'
     UNIX = '/'
     WINDOWS = '\\'

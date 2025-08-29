@@ -1,7 +1,7 @@
 import os
 import random
 
-from .elements import AfterDirSign, System
+from .elements import System, PathSeparator
 
 
 def convert_bytes(size):
@@ -21,7 +21,7 @@ def write_file(path, data, mode='wb'):
     with open(path, mode) as f:
         f.write(data)
 
-def generate_random_string(length=20):
+def generate_random_string(length=32):
     lower_case = 'qwertyuiopasdfghjklzxcvbnm'
     upper_case = lower_case.upper()
     number = '0123456789'
@@ -36,7 +36,6 @@ def change_working_dir(directory):
 def create_directory(directory):
     os.makedirs(os.path.join(os.getcwd(), directory), exist_ok=True)
 
-
-def correct_after_directory_sign(path, system):
+def correct_path_separator(path, system):
     # Macos cannot recognize before '\\' is a directory, Windows recognizes '\' is a directory
-    return path.replace(AfterDirSign.WINDOWS, AfterDirSign.UNIX) if system == System.WINDOWS else path
+    return path.replace(PathSeparator.WINDOWS, PathSeparator.UNIX) if system == System.WINDOWS else path

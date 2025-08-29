@@ -1,4 +1,3 @@
-from enum import pickle_by_enum_name
 import os
 import socket
 import pickle
@@ -14,7 +13,7 @@ from colorama import Fore, Style
 from .rules import ServerRules
 from . import aes, rsa
 from .utils import read_file, convert_bytes
-from .elements import CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, Serializer, TypeContent, AfterDirSign, LARGE_FILE_SIZE
+from .elements import Serializer, TypeContent, PathSeparator, CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
 
 
 class ServerConnection:
@@ -146,7 +145,7 @@ class DirSyncSender(ServerConnection):
         data = {
             "content_type": TypeContent.FILE,
             "is_large_file": False,
-            "file_name": AfterDirSign.SIGN.join(file_path.split(AfterDirSign.SIGN)[1:]),
+            "file_name": PathSeparator.SIGN.join(file_path.split(PathSeparator.SIGN)[1:]),
             "file_content": file_content,
             "file_size": file_size
         }
@@ -160,11 +159,12 @@ class DirSyncSender(ServerConnection):
             'content_type': TypeContent.FILE,
             'is_large_file': True,
             'done': False,
-            'file_name': AfterDirSign.SIGN.join(file_path.split(AfterDirSign.SIGN)[1:]),
+            'file_name': PathSeparator.SIGN.join(file_path.split(PathSeparator.SIGN)[1:]),
             'file_size': os.path.getsize(file_path),
             'chunk': b"",
             'chunk_size': 0,
         }
+        sent_chunk_size = 0
         with open(file_path, 'rb') as f:
             while True:
                 chunk = f.read(CHUNK_FOR_LARGE_SIZE)
@@ -179,7 +179,8 @@ class DirSyncSender(ServerConnection):
                 self.send_data(client, data)
 
                 if self.__rules.is_verbose():
-                    logging.info(f'>>> Sent {self.__get_connection_addr(client)} chunk=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(data["chunk_size"])}/{convert_bytes(data["file_size"])}')
+                    sent_chunk_size += data['chunk_size']
+                    logging.info(f'>>> Sent {self.__get_connection_addr(client)} chunk=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(sent_chunk_size)}/{convert_bytes(data["file_size"])}')
 
         data.pop('chunk')
         data.pop('chunk_size')
@@ -208,7 +209,7 @@ class DirSyncSender(ServerConnection):
                     continue
                 data = {
                     "content_type": TypeContent.DIRECTORY,
-                    "dir_name": AfterDirSign.SIGN.join(relative_path.split(AfterDirSign.SIGN)[1:])
+                    "dir_name": PathSeparator.SIGN.join(relative_path.split(PathSeparator.SIGN)[1:])
                 }
                 self.send_data(client, data)
                 self.__sendall_files(client, relative_path)
