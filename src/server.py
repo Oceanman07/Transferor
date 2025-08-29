@@ -105,6 +105,14 @@ class DirSyncSender(ServerConnection):
         self.__sending_status = {}
         self.__reached_max_allowed_client = False
 
+        self.__nonce = b''
+
+    @property
+    def nonce(self):
+        if self.__rules.serializer == Serializer.JSON:
+            return base64.b64encode(self.__nonce).decode()
+        return self.__nonce
+
     def __get_sending_files_info(self, root_directory, current_files_num=0, total_size=0):
         for path in os.listdir(root_directory):
             relative_path = os.path.join(root_directory, path)
@@ -270,7 +278,7 @@ class DirSyncSender(ServerConnection):
             login_data = json.loads(serialized_login_data.decode())
 
         return {
-            'password': login_data['password'],
+            'pwd_nonce_digest': login_data['pwd_nonce_digest'],
             'symmetric_key': login_data['symmetric_key'] if self.__rules.serializer == Serializer.PICKLE else base64.b64decode(login_data['symmetric_key'])
         }
 
@@ -289,12 +297,32 @@ class DirSyncSender(ServerConnection):
             return result
 
         # Refuse to join <= Wrong password
-        if not self.__rules.is_valid_password(login_data['password']):
+        if not self.__rules.is_valid_password(login_data['pwd_nonce_digest'], self.__nonce):
             result['error'] = 'Invalid password'
             return result
 
         result['accepted'] = True
         return result
+
+    def __send_public_key_and_nonce(self, client):
+        data = {
+            'server_public_key': self.public_key,
+            'nonce': self.nonce
+        }
+        self.send_data(client, data, encrypt=False)
+
+    def __is_done(self):
+        # This method only is only called after reaching the max clients num
+        # which means there's no part of the program modifying the SIZE of self.__sending_status
+        # so there's no need to use GIL
+        return all(list(map(lambda conn: self.__sending_status[conn], self.__connections)))
+
+    def __exit_when_done(self):
+        while True:
+            if self.__is_done():
+                super().close()
+                exit()
+            time.sleep(1)
 
     def __show_server_rules(self):
         logging.info(f'PID: {os.getpid()}')
@@ -311,25 +339,6 @@ class DirSyncSender(ServerConnection):
         if self.__rules.excluded_file_suffixes:
             logging.info(f'Excluded file suffixes: {self.__rules.excluded_file_suffixes}')
 
-    def __is_done(self):
-        # This method only is only called after reaching the max clients num
-        # which means there's no part of the program modifying the SIZE of self.__sending_status
-        # so there's no need to use GIL
-        return all(list(map(lambda conn: self.__sending_status[conn], self.__connections)))
-
-    def __exit_when_done(self):
-        while True:
-            if self.__is_done():
-                super().close()
-                exit()
-            time.sleep(1)
-
-    def __send_server_pubic_key(self, connection):
-        data = {
-            'server_public_key': self.public_key
-        }
-        self.send_data(connection, data, encrypt=False)
-
     def run(self):
         self.__show_server_rules()
         self.start_listening()
@@ -337,9 +346,10 @@ class DirSyncSender(ServerConnection):
 
         accepted_clients = 0
         while True:
+            self.__nonce = os.urandom(32)
             try:
                 connection, addr = self.accept_connection()
-                self.__send_server_pubic_key(connection)
+                self.__send_public_key_and_nonce(connection)
             except (ConnectionAbortedError, OSError):
                 # This exception raises when reaching max clients
                 # which exits the program when succesfully sent files to all the clients

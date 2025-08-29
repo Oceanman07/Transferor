@@ -1,4 +1,5 @@
 import os
+import hashlib
 import platform
 
 from .elements import PathSeparator
@@ -57,8 +58,8 @@ class ServerRules:
     def excluded_file_suffixes(self):
         return self.__excluded_file_suffixes
 
-    def is_valid_password(self, password):
-        return password == self.__password
+    def is_valid_password(self, client_pwd_nonce_digest, nonce):
+        return client_pwd_nonce_digest == hashlib.sha256(self.__password.encode() + nonce).hexdigest()
 
     def is_valid_directory(self, directory):
         return all(os.path.basename(directory) != os.path.basename(excluded_dir) for excluded_dir in self.__excluded_directories)

@@ -5,6 +5,7 @@ import socket
 import pickle
 import struct
 import logging
+import hashlib
 
 from colorama import Fore, Style
 
@@ -70,24 +71,28 @@ class DirSyncReceiver(ClientConnection):
         self.__rules = rules
         super().__init__(address_and_port, self.__rules.serializer)
         self.__server_public_key = None
+        self.__nonce = b''
         self.__server_system = None
         self.__total_receiving_files_num = 0
         self.__is_writting_large_file = False
         self.__current_large_file_size = 0
         self.__transfered_files_num = 0
 
-    def __recv_server_public_key(self):
+    def __recv_server_public_key_and_nonce(self):
         data = self.recv_data(is_encrypted=False)
         server_public_key = data['server_public_key']
+        nonce = data['nonce']
 
         if self.__rules.serializer == Serializer.JSON:
             server_public_key = server_public_key.encode()
+            nonce = base64.b64decode(nonce)
 
         self.__server_public_key = server_public_key
+        self.__nonce = nonce
 
     def __login(self):
         login_data = {
-            'password': self.__rules.password,
+            'pwd_nonce_digest': hashlib.sha256(self.__rules.password.encode() + self.__nonce).hexdigest(),
             'symmetric_key': self.symmetric_key if self.__rules.serializer == Serializer.PICKLE else base64.b64encode(self.symmetric_key).decode()
         }
 
@@ -171,7 +176,7 @@ class DirSyncReceiver(ClientConnection):
     def run(self):
         try:
             # first receive the server's public key to protect password and symmetric_key
-            self.__recv_server_public_key()
+            self.__recv_server_public_key_and_nonce()
         except pickle.UnpicklingError:
             logging.info(f'Invalid serialization format - Server probably uses JSON')
             return
