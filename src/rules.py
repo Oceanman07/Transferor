@@ -2,7 +2,6 @@ import os
 import platform
 
 from .elements import PathSeparator
-from .utils import digest_password_and_nonce
 
 
 class ServerRules:

@@ -4,7 +4,7 @@ from colorama import Style, Fore
 
 from src.parser import parse_args
 from src.rules import ServerRules, ClientRules
-from src.server import DirSyncSender
+from src.server import ServerConnection, DirSyncSender, LoginRequestHandler
 from src.client import DirSyncReceiver
 
 
@@ -27,12 +27,13 @@ def run_sender(args):
         max_size=args.max_size,
         verbose=args.verbose
     )
-    sender = DirSyncSender((args.hostname, args.port), rules)
+    server = ServerConnection((args.hostname, args.port), rules.serializer)
+    login_handler = LoginRequestHandler(server, rules.serializer, rules.password)
+    sender = DirSyncSender(server, login_handler, rules)
     try:
         sender.run()
     except KeyboardInterrupt:
         logging.info('\nKeyboardInterupt received')
-    finally:
         sender.close()
 
 def run_receiver(args):
