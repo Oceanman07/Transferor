@@ -1,8 +1,8 @@
 import os
-import hashlib
 import platform
 
 from .elements import PathSeparator
+from .utils import digest_password_and_nonce
 
 
 class ServerRules:
@@ -58,8 +58,8 @@ class ServerRules:
     def excluded_file_suffixes(self):
         return self.__excluded_file_suffixes
 
-    def is_valid_password(self, client_pwd_nonce_digest, nonce):
-        return client_pwd_nonce_digest == hashlib.sha256(self.__password.encode() + nonce).hexdigest()
+    def is_valid_token(self, client_auth_token, nonce):
+        return client_auth_token == digest_password_and_nonce(self.__password, nonce)
 
     def is_valid_directory(self, directory):
         return all(os.path.basename(directory) != os.path.basename(excluded_dir) for excluded_dir in self.__excluded_directories)

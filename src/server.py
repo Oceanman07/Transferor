@@ -13,7 +13,7 @@ from colorama import Fore, Style
 from .rules import ServerRules
 from . import aes, rsa
 from .utils import read_file, convert_bytes
-from .elements import Serializer, TypeContent, PathSeparator, CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
+from .elements import Serializer, TypeContent, CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
 
 
 class ServerConnection:
@@ -143,7 +143,7 @@ class DirSyncSender(ServerConnection):
         }
         self.send_data(client, info)
 
-    def __handle_small_file(self, client, file_path):
+    def __send_small_files(self, client, file_path):
         file_content = read_file(file_path)
         file_size = len(file_content)
 
@@ -151,23 +151,23 @@ class DirSyncSender(ServerConnection):
             file_content = base64.b64encode(file_content).decode()
 
         data = {
-            "content_type": TypeContent.FILE,
-            "is_large_file": False,
-            "file_name": PathSeparator.SIGN.join(file_path.split(PathSeparator.SIGN)[1:]),
-            "file_content": file_content,
-            "file_size": file_size
+            'content_type': TypeContent.FILE,
+            'is_large_file': False,
+            'file_name': file_path,
+            'file_content': file_content,
+            'file_size': file_size
         }
         self.send_data(client, data)
 
         if self.__rules.is_verbose():
-            logging.info(f'>>> Sent {self.__get_connection_addr(client)} file=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(file_size)}')
+            logging.info(f'>>> Sent {Fore.GREEN}{self.__get_connection_addr(client)}{Fore.RESET} file=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(file_size)}')
 
-    def __handle_large_file(self, client, file_path):
+    def __send_large_file(self, client, file_path):
         data = {
             'content_type': TypeContent.FILE,
             'is_large_file': True,
             'done': False,
-            'file_name': PathSeparator.SIGN.join(file_path.split(PathSeparator.SIGN)[1:]),
+            'file_name': file_path,
             'file_size': os.path.getsize(file_path),
             'chunk': b"",
             'chunk_size': 0,
@@ -188,7 +188,7 @@ class DirSyncSender(ServerConnection):
 
                 if self.__rules.is_verbose():
                     sent_chunk_size += data['chunk_size']
-                    logging.info(f'>>> Sent {self.__get_connection_addr(client)} chunk=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(sent_chunk_size)}/{convert_bytes(data["file_size"])}')
+                    logging.info(f'>>> Sent {Fore.GREEN}{self.__get_connection_addr(client)}{Fore.RESET} chunk=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(sent_chunk_size)}/{convert_bytes(data["file_size"])}')
 
         data.pop('chunk')
         data.pop('chunk_size')
@@ -196,7 +196,14 @@ class DirSyncSender(ServerConnection):
         self.send_data(client, data)
 
         if self.__rules.is_verbose():
-            logging.info(f'>>> Sent {self.__get_connection_addr(client)} file=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(data["file_size"])}')
+            logging.info(f'>>> Sent {Fore.GREEN}{self.__get_connection_addr(client)}{Fore.RESET} file=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(data["file_size"])}')
+
+    def __send_directory(self, client, directory_path):
+        data = {
+            "content_type": TypeContent.DIRECTORY,
+            "dir_name": directory_path
+        }
+        self.send_data(client, data)
 
     def __sendall_files(self, client, root_directory):
         for path in os.listdir(root_directory):
@@ -206,20 +213,16 @@ class DirSyncSender(ServerConnection):
                 if not self.__rules.is_valid_file(relative_path):
                     continue
 
-                # one-shot for file size <= 7MB
+                # one-shot for file size <= 5 MB
                 if os.path.getsize(relative_path) <= LARGE_FILE_SIZE:
-                    self.__handle_small_file(client, relative_path)
+                    self.__send_small_files(client, relative_path)
                 else:
-                    self.__handle_large_file(client, relative_path)
+                    self.__send_large_file(client, relative_path)
 
             else:
                 if not self.__rules.is_valid_directory(relative_path):
                     continue
-                data = {
-                    "content_type": TypeContent.DIRECTORY,
-                    "dir_name": PathSeparator.SIGN.join(relative_path.split(PathSeparator.SIGN)[1:])
-                }
-                self.send_data(client, data)
+                self.__send_directory(client, relative_path)
                 self.__sendall_files(client, relative_path)
 
     def __disconnect(self, client, status=TypeContent.CLOSE_SIGNAL):
@@ -258,7 +261,7 @@ class DirSyncSender(ServerConnection):
         self.__sending_status[client] = True
         self.__disconnect(client, status=TypeContent.SUCCESSFUL)
         self.__remove_connection(client)
-        logging.info(f'>>> Successfully sent files to {addr}')
+        logging.info(f'>>> Successfully sent files to {Fore.GREEN}{addr}')
 
     def __init_handle_sending_files_thread(self, client):
         thread = threading.Thread(target=self.__handle_sending_files, args=(client,))
@@ -278,7 +281,7 @@ class DirSyncSender(ServerConnection):
             login_data = json.loads(serialized_login_data.decode())
 
         return {
-            'pwd_nonce_digest': login_data['pwd_nonce_digest'],
+            'auth_token': login_data['auth_token'],
             'symmetric_key': login_data['symmetric_key'] if self.__rules.serializer == Serializer.PICKLE else base64.b64decode(login_data['symmetric_key'])
         }
 
@@ -296,15 +299,15 @@ class DirSyncSender(ServerConnection):
             result['error'] = 'Max clients reached'
             return result
 
-        # Refuse to join <= Wrong password
-        if not self.__rules.is_valid_password(login_data['pwd_nonce_digest'], self.__nonce):
+        # refuse to join <= Wrong auth token - hash(password + unique nonce)
+        if not self.__rules.is_valid_token(login_data['auth_token'], self.__nonce):
             result['error'] = 'Invalid password'
             return result
 
         result['accepted'] = True
         return result
 
-    def __send_public_key_and_nonce(self, client):
+    def __send_public_key_and_challenge_nonce(self, client):
         data = {
             'server_public_key': self.public_key,
             'nonce': self.nonce
@@ -325,19 +328,19 @@ class DirSyncSender(ServerConnection):
             time.sleep(1)
 
     def __show_server_rules(self):
-        logging.info(f'PID: {os.getpid()}')
-        logging.info(f'Serialization format: {self.__rules.serializer}')
-        logging.info(f'Sending {self.__sending_files_num} files in: {os.getcwd()}')
-        logging.info(f'Total size: {convert_bytes(self.__sending_files_size)}')
-        logging.info(f'Password: {self.__rules.password}')
-        logging.info(f'Max clients: {self.__rules.max_clients}')
-        logging.info(f'Max file size: {convert_bytes(self.__rules.max_allowed_size)}')
+        logging.info(f'PID: {Fore.GREEN}{os.getpid()}')
+        logging.info(f'Serialization format: {Fore.GREEN}{self.__rules.serializer}')
+        logging.info(f'Sending {Fore.GREEN}{self.__sending_files_num}{Fore.RESET} files in: {Fore.GREEN}{os.getcwd()}')
+        logging.info(f'Total size: {Fore.GREEN}{convert_bytes(self.__sending_files_size)}')
+        logging.info(f'Password: {Fore.GREEN}{self.__rules.password}')
+        logging.info(f'Max clients: {Fore.GREEN}{self.__rules.max_clients}')
+        logging.info(f'Max file size: {Fore.GREEN}{convert_bytes(self.__rules.max_allowed_size)}')
         if self.__rules.excluded_directories:
-            logging.info(f'Excluded directories: {self.__rules.excluded_directories}')
+            logging.info(f'Excluded directories: {Fore.GREEN}{self.__rules.excluded_directories}')
         if self.__rules.excluded_files:
-            logging.info(f'Excluded files: {self.__rules.excluded_files}')
+            logging.info(f'Excluded files: {Fore.GREEN}{self.__rules.excluded_files}')
         if self.__rules.excluded_file_suffixes:
-            logging.info(f'Excluded file suffixes: {self.__rules.excluded_file_suffixes}')
+            logging.info(f'Excluded file suffixes: {Fore.GREEN}{self.__rules.excluded_file_suffixes}')
 
     def run(self):
         self.__show_server_rules()
@@ -349,7 +352,7 @@ class DirSyncSender(ServerConnection):
             self.__nonce = os.urandom(32)
             try:
                 connection, addr = self.accept_connection()
-                self.__send_public_key_and_nonce(connection)
+                self.__send_public_key_and_challenge_nonce(connection)
             except (ConnectionAbortedError, OSError):
                 # This exception raises when reaching max clients
                 # which exits the program when succesfully sent files to all the clients
@@ -379,8 +382,8 @@ class DirSyncSender(ServerConnection):
                 # login succesfully -> send server info to prepare receiving files
                 self.__send_server_info(connection)
 
+                logging.info(f'>>> Sending files to {Fore.GREEN}{addr}')
                 self.__init_handle_sending_files_thread(connection)
-                logging.info(f'>>> Sending files to {addr}')
 
                 accepted_clients += 1
                 if accepted_clients == self.__rules.max_clients:

@@ -5,14 +5,13 @@ import socket
 import pickle
 import struct
 import logging
-import hashlib
 
 from colorama import Fore, Style
 
 from .rules import ClientRules
 from . import aes, rsa
 from .elements import Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH
-from .utils import change_working_dir, convert_bytes, correct_path_separator, create_directory, write_file
+from .utils import change_working_dir, convert_bytes, correct_path_separator, create_directory, digest_password_and_nonce, write_file
 
 
 class ClientConnection:
@@ -92,7 +91,7 @@ class DirSyncReceiver(ClientConnection):
 
     def __login(self):
         login_data = {
-            'pwd_nonce_digest': hashlib.sha256(self.__rules.password.encode() + self.__nonce).hexdigest(),
+            'auth_token': digest_password_and_nonce(self.__rules.password, self.__nonce),
             'symmetric_key': self.symmetric_key if self.__rules.serializer == Serializer.PICKLE else base64.b64encode(self.symmetric_key).decode()
         }
 
