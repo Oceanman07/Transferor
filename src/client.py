@@ -69,43 +69,41 @@ class DirSyncReceiver(ClientConnection):
     def __init__(self, address_and_port, rules: ClientRules):
         self.__rules = rules
         super().__init__(address_and_port, self.__rules.serializer)
-        self.__server_public_key = None
-        self.__nonce = b''
         self.__server_system = None
         self.__total_receiving_files_num = 0
         self.__is_writting_large_file = False
         self.__current_large_file_size = 0
         self.__transfered_files_num = 0
 
-    def __recv_server_public_key_and_nonce(self):
+    def __recv_public_key_and_challenge_nonce(self):
         data = self.recv_data(is_encrypted=False)
-        server_public_key = data['server_public_key']
+        public_key = data['public_key']
         nonce = data['nonce']
 
         if self.__rules.serializer == Serializer.JSON:
-            server_public_key = server_public_key.encode()
+            public_key = public_key.encode()
             nonce = base64.b64decode(nonce)
 
-        self.__server_public_key = server_public_key
-        self.__nonce = nonce
+        return public_key, nonce
 
-    def __login(self):
-        login_data = {
-            'auth_token': digest_password_and_nonce(self.__rules.password, self.__nonce),
-            'symmetric_key': self.symmetric_key if self.__rules.serializer == Serializer.PICKLE else base64.b64encode(self.symmetric_key).decode()
-        }
-
+    def __encrypt_login_data(self, login_data, public_key):
         if self.__rules.serializer == Serializer.PICKLE:
             serialized_login_data = pickle.dumps(login_data)
         elif self.__rules.serializer == Serializer.JSON:
             serialized_login_data = json.dumps(login_data).encode()
 
-        encrypted_login_data = rsa.encrypt(self.__server_public_key, serialized_login_data)
+        encrypted_login_data = rsa.encrypt(public_key, serialized_login_data)
         if self.__rules.serializer == Serializer.JSON:
-            encrypted_login_data = base64.b64encode(encrypted_login_data).decode()
+            return base64.b64encode(encrypted_login_data).decode()
+        return encrypted_login_data
 
+    def __login(self, public_key, nonce):
+        login_data = {
+            'auth_token': digest_password_and_nonce(self.__rules.password, nonce),
+            'symmetric_key': self.symmetric_key if self.__rules.serializer == Serializer.PICKLE else base64.b64encode(self.symmetric_key).decode()
+        }
         self.send_data(
-            {"encrypted_login_data": encrypted_login_data}
+            {'encrypted_login_data': self.__encrypt_login_data(login_data, public_key)}
         )
         return self.recv_data()
 
@@ -175,7 +173,7 @@ class DirSyncReceiver(ClientConnection):
     def run(self):
         try:
             # first receive the server's public key to protect password and symmetric_key
-            self.__recv_server_public_key_and_nonce()
+            public_key, nonce = self.__recv_public_key_and_challenge_nonce()
         except pickle.UnpicklingError:
             logging.info(f'Invalid serialization format - Server probably uses JSON')
             return
@@ -183,7 +181,7 @@ class DirSyncReceiver(ClientConnection):
             logging.info(f'Invalid serialization format - Server probably uses PICKLE')
             return
 
-        response = self.__login()
+        response = self.__login(public_key, nonce)
         if not response["accepted"]:
             logging.info(response["error"])
             return

@@ -5,6 +5,9 @@ import random
 from .elements import System, PathSeparator
 
 
+def get_random_challenge_nonce(size=16):
+    return os.urandom(size)
+
 def digest_password_and_nonce(password, nonce):
     return hashlib.sha256(password.encode() + nonce).hexdigest()
 
