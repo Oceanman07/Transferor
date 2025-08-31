@@ -1,6 +1,6 @@
 import argparse
 
-from .utils import convert_bytes
+from .utils import convert_bytes, get_local_ipaddr
 from .elements import Serializer, DEFAULT_PORT, DEFAULT_MAX_SIZE, DEFAULT_MAX_CLIENTS
 
 
@@ -15,7 +15,7 @@ def parse_args():
     parser.add_argument('-r', '--receiver', dest='receiver', action='store_true',
         help='Run in Receiver mode')
 
-    parser.add_argument('--host', dest='hostname',
+    parser.add_argument('--host', dest='hostname', default=get_local_ipaddr(),
         help="Specify the Sender's IP address or hostname")
 
     parser.add_argument('--port', dest='port', type=int, default=DEFAULT_PORT,

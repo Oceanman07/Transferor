@@ -42,8 +42,9 @@ class ServerConnection:
     def __bind(self, address_and_port):
         try:
             self.__server.bind(address_and_port)
+            logging.info(f'Host server on {Fore.GREEN}{address_and_port[0]}:{address_and_port[1]}')
         except OSError:
-            raise Exception(f'{address_and_port[0]} might not be your IP address')
+            raise Exception(f'Unable to bind requested address')
 
     def __set_socket_options(self):
         # prevent Address already in use error after server cashing then restarting immediately
@@ -349,9 +350,9 @@ class DirSyncSender:
 
     def __show_server_rules(self):
         logging.info(f'PID: {Fore.GREEN}{os.getpid()}')
-        logging.info(f'Serialization format: {Fore.GREEN}{self.__rules.serializer}')
         logging.info(f'Sending {Fore.GREEN}{self.__sending_files_num}{Fore.RESET} files in: {Fore.GREEN}{os.getcwd()}')
         logging.info(f'Total size: {Fore.GREEN}{convert_bytes(self.__sending_files_size)}')
+        logging.info(f'Serialization format: {Fore.GREEN}{self.__rules.serializer}')
         logging.info(f'Password: {Fore.GREEN}{self.__rules.password}')
         logging.info(f'Max clients: {Fore.GREEN}{self.__rules.max_clients}')
         logging.info(f'Max file size: {Fore.GREEN}{convert_bytes(self.__rules.max_allowed_size)}')

@@ -1,9 +1,21 @@
 import os
+import socket
 import hashlib
 import random
 
 from .elements import System, PathSeparator
 
+
+def get_local_ipaddr():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # connect to a random remote address (cloudfare public dns) just to establish connection to get IP
+        sock.connect(('1.1.1.1', 80))
+        return sock.getsockname()[0]
+    except:
+        raise Exception("Unable to get local IP address")
+    finally:
+        sock.close()
 
 def get_random_challenge_nonce(size=16):
     return os.urandom(size)
