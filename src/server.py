@@ -84,6 +84,10 @@ class ServerConnection:
             return json.loads(data.decode())
 
     def close(self):
+        try:
+            self.__server.shutdown(socket.SHUT_RDWR)
+        except:
+            pass
         self.__server.close()
 
 class LoginRequestHandler:
