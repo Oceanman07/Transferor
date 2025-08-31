@@ -44,7 +44,7 @@ class ServerConnection:
             self.__server.bind(address_and_port)
             logging.info(f'Host server on {Fore.GREEN}{address_and_port[0]}:{address_and_port[1]}')
         except OSError:
-            raise Exception(f'Unable to bind requested address')
+            raise Exception(f'Unable to bind requested address {Fore.GREEN}{address_and_port}')
 
     def __set_socket_options(self):
         # prevent Address already in use error after server cashing then restarting immediately

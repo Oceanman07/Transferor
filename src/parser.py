@@ -16,10 +16,10 @@ def parse_args():
         help='Run in Receiver mode')
 
     parser.add_argument('--host', dest='hostname', default=get_local_ipaddr(),
-        help="Specify the Sender's IP address or hostname")
+        help="Sender address (default: auto-detected)")
 
     parser.add_argument('--port', dest='port', type=int, default=DEFAULT_PORT,
-        help=f'Specify the port (default: {DEFAULT_PORT})')
+        help=f'Port number (default: {DEFAULT_PORT})')
 
     parser.add_argument('-p', '--password', dest='password', default='None',
         help='Password for verifying (default: None)')

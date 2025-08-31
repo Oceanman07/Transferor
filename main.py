@@ -33,7 +33,7 @@ def run_sender(args):
     try:
         sender.run()
     except KeyboardInterrupt:
-        logging.info('\nKeyboardInterupt received')
+        logging.info('KeyboardInterupt received')
         sender.close()
 
 def run_receiver(args):
@@ -46,7 +46,7 @@ def run_receiver(args):
     try:
         receiver.run()
     except KeyboardInterrupt:
-        logging.info('\nKeyboardInterupt received')
+        logging.info('KeyboardInterupt received')
     finally:
         receiver.close()
 
@@ -54,18 +54,18 @@ def main():
     config_logging()
     args = parse_args()
 
-    # try:
-    #     if args.sender:
-    #         run_sender(args)
-    #     elif args.receiver:
-    #         run_receiver(args)
-    # except Exception as e:
-    #     logging.info(e)
+    try:
+        if args.sender:
+            run_sender(args)
+        elif args.receiver:
+            run_receiver(args)
+    except Exception as e:
+        logging.info(e)
 
-    if args.sender:
-        run_sender(args)
-    elif args.receiver:
-        run_receiver(args)
+    # if args.sender:
+    #     run_sender(args)
+    # elif args.receiver:
+    #     run_receiver(args)
 
 if __name__ == '__main__':
     main()
