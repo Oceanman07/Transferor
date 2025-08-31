@@ -211,7 +211,7 @@ class DirSyncSender:
         }
         self.__server.send_data(client, info, self.__symmetric_keys[client])
 
-    def __send_small_files(self, client, file_path):
+    def __send_small_file(self, client, file_path):
         file_content = read_file(file_path)
         file_size = len(file_content)
 
@@ -283,7 +283,7 @@ class DirSyncSender:
 
                 # one-shot for file size <= 5 MB
                 if os.path.getsize(relative_path) <= LARGE_FILE_SIZE:
-                    self.__send_small_files(client, relative_path)
+                    self.__send_small_file(client, relative_path)
                 else:
                     self.__send_large_file(client, relative_path)
 
@@ -301,16 +301,18 @@ class DirSyncSender:
             # This exception raises when suddenly losing connection with client
             # ResetError on Windows, BrokenPipe on Linux and macOS
             # which means the client socket is not available anymore so just remove (not disconnect)
-            self.__remove_connection(client)
             self.__sending_status[client] = True
+            self.__remove_connection(client)
             logging.info(f'{Fore.RED}>>> Lost connection with {addr} - {e}')
             return
-        except OSError:
-            # This exception raises when keyboardinterupt received
-            # when received keyboardInterupt sender will close in main.py
-            # and in close method it disconnects with all the clients
-            # then there are no client available to send data (this error is caught in sendall_files method)
-            # the error: Bad file descriptor
+        except (OSError, KeyError):
+            # This exception raises when keyboardInterupt received
+            # when receiving keyboardInterupt Sender will close in main.py
+            # and in close method it disconnects with all the clients (close all clients socket)
+            # then there are no clients socket available to keep sendall_files (OSError: Bad file descriptor)
+            # sendall_files -> send_small_file, send_lagre_file, send_directory -> they all need symmetric_key
+            # (symmetric_key is in a dictionary where key=socket:value=symmetric_key)
+            # and since all the clients socket are disconnected -> invalid key (KeyError: <socket.socket [closed]
             self.__sending_status[client] = True
             return
 
