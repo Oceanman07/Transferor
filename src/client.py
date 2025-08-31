@@ -86,7 +86,7 @@ class DirSyncReceiver(ClientConnection):
 
         return public_key, nonce
 
-    def __encrypt_login_data(self, login_data, public_key):
+    def __encrypt_login_data(self, public_key, login_data):
         if self.__rules.serializer == Serializer.PICKLE:
             serialized_login_data = pickle.dumps(login_data)
         elif self.__rules.serializer == Serializer.JSON:
@@ -103,7 +103,7 @@ class DirSyncReceiver(ClientConnection):
             'symmetric_key': self.symmetric_key if self.__rules.serializer == Serializer.PICKLE else base64.b64encode(self.symmetric_key).decode()
         }
         self.send_data(
-            {'encrypted_login_data': self.__encrypt_login_data(login_data, public_key)}
+            {'encrypted_login_data': self.__encrypt_login_data(public_key, login_data)}
         )
         return self.recv_data()
 
@@ -185,6 +185,7 @@ class DirSyncReceiver(ClientConnection):
         if not response["accepted"]:
             logging.info(response["error"])
             return
+
         logging.info('>>> Server accepted')
         logging.info(f'>>> Start receiving {response["total_files"]} files ({convert_bytes(response["total_size"])})')
 

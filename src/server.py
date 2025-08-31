@@ -101,31 +101,22 @@ class LoginRequestHandler:
     def is_reached_max_allowed_clients(self, is_reached):
         self.__is_reached_max_allowed_clients = is_reached
 
-    @property
-    def nonce(self):
-        if self.__serializer == Serializer.JSON:
-            return base64.b64encode(self.__nonce).decode()
-        return self.__nonce
-
-    @nonce.setter
-    def nonce(self, new_nonce):
-        self.__nonce = new_nonce
-
-    def send_public_key_and_challenge_nonce(self, client):
+    def __send_public_key_and_challenge_nonce(self, client):
+        self.__nonce = get_random_challenge_nonce()
         data = {
             'public_key': self.__server.public_key,
-            'nonce': self.nonce
+            'nonce': self.__nonce if self.__serializer == Serializer.PICKLE else base64.b64encode(self.__nonce).decode()
         }
         self.__server.send_data(client, data)
 
     def __is_valid_token(self, client_auth_token):
         return client_auth_token == digest_password_and_nonce(self.__password, self.__nonce)
 
-    def __decrypt_login_data(self, encrypted_login_data):
+    def __decrypt_login_data(self, private_key, encrypted_login_data):
         if self.__serializer == Serializer.JSON:
             encrypted_login_data = base64.b64decode(encrypted_login_data)
 
-        serialized_login_data = rsa.decrypt(self.__server.private_key, encrypted_login_data)
+        serialized_login_data = rsa.decrypt(private_key, encrypted_login_data)
         if self.__serializer == Serializer.PICKLE:
             login_data = pickle.loads(serialized_login_data)
         elif self.__serializer == Serializer.JSON:
@@ -137,8 +128,12 @@ class LoginRequestHandler:
         }
 
     def handle_login_request(self, client):
+        # first send public key to protect client's (auth_token, symmetric_key)
+        # auth_token = hash(password + nonce)
+        self.__send_public_key_and_challenge_nonce(client)
+        # then receive encrypted_login_data encrypted by public key
         encrypted_login_data = self.__server.recv_data(client)
-        login_data = self.__decrypt_login_data(encrypted_login_data['encrypted_login_data'])
+        login_data = self.__decrypt_login_data(self.__server.private_key, encrypted_login_data['encrypted_login_data'])
 
         # default result
         result = {
@@ -151,7 +146,7 @@ class LoginRequestHandler:
             result['error'] = 'Max clients reached'
             return result
 
-        # refuse to join <= Wrong auth token - hash(password + unique nonce)
+        # refuse to join <= Wrong auth token - hash(wrong password + challenge nonce)
         if not self.__is_valid_token(login_data['auth_token']):
             result['error'] = 'Invalid password'
             return result
@@ -166,7 +161,7 @@ class DirSyncSender:
         self.__rules = rules
         self.__connections = []
         self.__sending_files_num, self.__sending_files_size = self.__get_sending_files_info(self.__rules.root_directory)
-        self.__connections_dict = {}
+        self.__addresses = {}
         self.__symmetric_keys = {}
         self.__sending_status = {}
 
@@ -188,7 +183,22 @@ class DirSyncSender:
         return current_files_num, total_size
 
     def __get_connection_addr(self, client):
-        return self.__connections_dict[client]
+        return self.__addresses[client]
+
+    def __disconnect(self, client, status=TypeContent.CLOSE_SIGNAL):
+        self.__server.send_data(client, {'content_type': status}, self.__symmetric_keys[client])
+        client.close()
+
+    def __remove_connection(self, client):
+        self.__connections.remove(client)
+        self.__addresses.pop(client)
+        self.__symmetric_keys.pop(client)
+
+    def close(self):
+        for client in self.__connections:
+            self.__disconnect(client)
+            self.__remove_connection(client)
+        self.__server.close()
 
     def __send_server_info(self, client):
         info = {
@@ -282,34 +292,21 @@ class DirSyncSender:
                 self.__send_directory(client, relative_path)
                 self.__sendall_files(client, relative_path)
 
-    def __disconnect(self, client, status=TypeContent.CLOSE_SIGNAL):
-        self.__server.send_data(client, {'content_type': status}, self.__symmetric_keys[client])
-        client.close()
-
-    def __remove_connection(self, client):
-        self.__connections.remove(client)
-        self.__connections_dict.pop(client)
-        self.__symmetric_keys.pop(client)
-
-    def close(self):
-        list(map(self.__disconnect, self.__connections))
-        self.__server.close()
-
     def __handle_sending_files(self, client):
         addr = self.__get_connection_addr(client)
         try:
             self.__sendall_files(client, self.__rules.root_directory)
         except (ConnectionResetError, BrokenPipeError) as e:
-            # This exception raises when client suddenly losing connection
+            # This exception raises when suddenly losing connection with client
             # ResetError on Windows, BrokenPipe on Linux and macOS
-            # it means the client socket is not available anymore so just remove (not disconnect)
+            # which means the client socket is not available anymore so just remove (not disconnect)
             self.__remove_connection(client)
             self.__sending_status[client] = True
             logging.info(f'{Fore.RED}>>> Lost connection with {addr} - {e}')
             return
         except OSError:
             # This exception raises when keyboardinterupt received
-            # when received keyboardInterupt sender will close in main.py 
+            # when received keyboardInterupt sender will close in main.py
             # and in close method it disconnects with all the clients
             # then there are no client available to send data (this error is caught in sendall_files method)
             # the error: Bad file descriptor
@@ -325,6 +322,14 @@ class DirSyncSender:
         thread = threading.Thread(target=self.__handle_sending_files, args=(client,), name=address)
         thread.start()
 
+    def __handle_accepted_client(self, client, address, symmetric_key):
+        self.__connections.append(client)
+        self.__addresses[client] = address
+        self.__sending_status[client] = False
+        self.__symmetric_keys[client] = symmetric_key
+        self.__send_server_info(client)
+        self.__init_handle_sending_files_thread(client, address)
+
     def __is_done(self):
         # This method only is only called after reaching the max clients num
         # which means there's no part of the program modifying the SIZE of self.__sending_status
@@ -339,7 +344,7 @@ class DirSyncSender:
             time.sleep(1)
 
     def __init_exit_on_complete_thread(self):
-        thread = threading.Thread(target=self.__exit_on_complete)
+        thread = threading.Thread(target=self.__exit_on_complete, name="Exit on complete")
         thread.start()
 
     def __show_server_rules(self):
@@ -364,45 +369,38 @@ class DirSyncSender:
 
         accepted_clients = 0
         while True:
-            self.__login_handler.nonce = get_random_challenge_nonce()
             try:
                 connection, addr = self.__server.accept_connection()
-                self.__login_handler.send_public_key_and_challenge_nonce(connection)
             except (ConnectionAbortedError, OSError):
-                # This exception raises when reaching max clients
-                # which exits the program when succesfully sent files to all the clients
+                # This exception raises when reaching max clients and succesfully sent files to them
                 # before exiting it closes the server socket
-                # so there's no server socket left to wait to accept a new connection
+                # then there's no server socket left to wait to accept a new connection
                 # ConnectionAbortedError on macOS, OSError on Windows
                 return
 
             try:
                 result = self.__login_handler.handle_login_request(connection)
             except struct.error:
+                # This exception raises when client's serialization format doesnt match with server
+                # then client failed to deserialize -> client exits the program
+                # then server receives nothing -> nothing for struct to unpack (unpack zero bytes)
                 logging.info(f'{Fore.RED}>>> Failed to communicate with {addr} - Probably wrong serialization format')
                 continue
 
-            self.__symmetric_keys[connection] = result['symmetric_key']
-
             if not result['accepted']:
-                # login failed -> send failed result to tell client to exit
+                # login failed
+                symmetric_key = result['symmetric_key']
                 result.pop('symmetric_key')
-                self.__server.send_data(connection, result, self.__symmetric_keys[connection])
-                self.__symmetric_keys.pop(connection)
+                self.__server.send_data(connection, result, symmetric_key)
                 logging.info(f'{Fore.RED}>>> Refuse connection to {addr} - {result["error"]}')
             else:
+                # login succesfully
+                self.__handle_accepted_client(connection, addr, result['symmetric_key'])
+
                 accepted_clients += 1
-
-                self.__connections.append(connection)
-                self.__connections_dict[connection] = addr
-                self.__sending_status[connection] = False
-                # login succesfully -> send server info to prepare receiving files
-                self.__send_server_info(connection)
-
-                logging.info(f'[{str(accepted_clients).zfill(len(str(self.__rules.max_clients)))}/{self.__rules.max_clients}]: Sending files to {Fore.GREEN}{addr}')
-                self.__init_handle_sending_files_thread(connection, addr)
-
                 if accepted_clients == self.__rules.max_clients:
                     self.__login_handler.is_reached_max_allowed_clients = True
                     self.__init_exit_on_complete_thread()
+
+                logging.info(f'[{str(accepted_clients).zfill(len(str(self.__rules.max_clients)))}/{self.__rules.max_clients}]: Sending files to {Fore.GREEN}{addr}')
 
