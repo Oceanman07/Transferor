@@ -84,13 +84,15 @@ class Server:
             return json.loads(data.decode())
 
     def close(self):
-        try:
-            self.__server.shutdown(socket.SHUT_RDWR)
-        except:
-            pass
-        self.__server.close()
+        # file descriptor = -1 -> socket is closed
+        if self.__server.fileno() != -1:
+            try:
+                self.__server.shutdown(socket.SHUT_RDWR)
+            except:
+                pass
+            self.__server.close()
 
-class LoginRequestHandler:
+class LoginRequestServer:
     def __init__(self, server: Server, config: ServerConfig):
         self.__server = server
         self.__config = config
@@ -159,7 +161,7 @@ class LoginRequestHandler:
         return result
 
 class DirSyncSender:
-    def __init__(self, server: Server, login_handler: LoginRequestHandler, config: ServerConfig):
+    def __init__(self, server: Server, login_handler: LoginRequestServer, config: ServerConfig):
         self.__server = server
         self.__login_handler = login_handler
         self.__config = config
@@ -355,7 +357,7 @@ class DirSyncSender:
 
     def __show_server_rules(self):
         logging.info(f'PID: {Fore.GREEN}{os.getpid()}')
-        logging.info(f'Sending {Fore.GREEN}{self.__sending_files_num}{Fore.RESET} files in: {Fore.GREEN}{os.getcwd()}')
+        logging.info(f'Sync {Fore.GREEN}{self.__sending_files_num}{Fore.RESET} files in: {Fore.GREEN}{os.getcwd()}')
         logging.info(f'Total size: {Fore.GREEN}{convert_bytes(self.__sending_files_size)}')
         logging.info(f'Serialization format: {Fore.GREEN}{self.__config.serializer}')
         logging.info(f'Password: {Fore.GREEN}{self.__config.password}')

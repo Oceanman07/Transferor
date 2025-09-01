@@ -65,15 +65,10 @@ class Client:
     def close(self):
         self.__client.close()
 
-class DirSyncReceiver:
+class LoginRequestClient:
     def __init__(self, client: Client, config: ClientConfig):
         self.__client = client
         self.__config = config
-        self.__server_system = None
-        self.__total_receiving_files_num = 0
-        self.__is_writting_large_file = False
-        self.__current_large_file_size = 0
-        self.__transfered_files_num = 0
 
     def __recv_public_key_and_challenge_nonce(self):
         data = self.__client.recv_data(is_encrypted=False)
@@ -97,7 +92,20 @@ class DirSyncReceiver:
             return base64.b64encode(encrypted_login_data).decode()
         return encrypted_login_data
 
-    def __login(self, public_key, nonce):
+    def login(self):
+        # first receive the server's public key to protect password and symmetric_key
+        try:
+            public_key, nonce = self.__recv_public_key_and_challenge_nonce()
+        except pickle.UnpicklingError:
+            return {
+                'accepted': False,
+                'error': 'Invalid serialization format - Server probably uses JSON'
+            }
+        except UnicodeDecodeError:
+            return {
+                'accepted': False,
+                'error': 'Invalid serialization format - Server probably uses PICKLE'
+            }
         login_data = {
             'auth_token': digest_password_and_nonce(self.__config.password, nonce),
             'symmetric_key': self.__client.symmetric_key if self.__config.serializer == Serializer.PICKLE else base64.b64encode(self.__client.symmetric_key).decode()
@@ -106,6 +114,17 @@ class DirSyncReceiver:
             {'encrypted_login_data': self.__encrypt_login_data(public_key, login_data)}
         )
         return self.__client.recv_data()
+
+class DirSyncReceiver:
+    def __init__(self, client: Client, login_handler: LoginRequestClient, config: ClientConfig):
+        self.__client = client
+        self.__login_handler = login_handler
+        self.__config = config
+        self.__server_system = None
+        self.__total_receiving_files_num = 0
+        self.__is_writting_large_file = False
+        self.__current_large_file_size = 0
+        self.__transfered_files_num = 0
 
     def __write_file(self, data, is_large_file=False):
         file_name = correct_path_separator(data['file_name'], self.__server_system)
@@ -174,17 +193,8 @@ class DirSyncReceiver:
                 return
 
     def run(self):
-        try:
-            # first receive the server's public key to protect password and symmetric_key
-            public_key, nonce = self.__recv_public_key_and_challenge_nonce()
-        except pickle.UnpicklingError:
-            logging.info(f'Invalid serialization format - Server probably uses JSON')
-            return
-        except UnicodeDecodeError:
-            logging.info(f'Invalid serialization format - Server probably uses PICKLE')
-            return
+        response = self.__login_handler.login()
 
-        response = self.__login(public_key, nonce)
         if not response["accepted"]:
             logging.info(response["error"])
             return

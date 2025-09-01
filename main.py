@@ -4,8 +4,8 @@ from colorama import Style, Fore
 
 from src.parser import parse_args
 from src.config import ServerConfig, ClientConfig
-from src.server import Server, DirSyncSender, LoginRequestHandler
-from src.client import Client, DirSyncReceiver
+from src.server import Server, DirSyncSender, LoginRequestServer
+from src.client import Client, DirSyncReceiver, LoginRequestClient
 
 
 def config_logging():
@@ -28,12 +28,13 @@ def run_sender(args):
         verbose=args.verbose
     )
     server = Server((args.hostname, args.port), config)
-    login_handler = LoginRequestHandler(server, config)
+    login_handler = LoginRequestServer(server, config)
     sender = DirSyncSender(server, login_handler, config)
     try:
         sender.run()
     except KeyboardInterrupt:
         logging.info('KeyboardInterupt received')
+    finally:
         sender.close()
 
 def run_receiver(args):
@@ -43,7 +44,8 @@ def run_receiver(args):
         is_create_new_directory=args.create_new_directory
     )
     client = Client((args.hostname, args.port), config)
-    receiver = DirSyncReceiver(client, config)
+    login_handler = LoginRequestClient(client, config)
+    receiver = DirSyncReceiver(client, login_handler, config)
     try:
         receiver.run()
     except KeyboardInterrupt:
