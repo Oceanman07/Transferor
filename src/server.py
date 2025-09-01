@@ -357,7 +357,8 @@ class DirSyncSender:
 
     def __show_server_rules(self):
         logging.info(f'PID: {Fore.GREEN}{os.getpid()}')
-        logging.info(f'Sync {Fore.GREEN}{self.__sending_files_num}{Fore.RESET} files in: {Fore.GREEN}{os.getcwd()}')
+        logging.info(f'Sync directory: {Fore.GREEN}{os.getcwd()}')
+        logging.info(f'Total files: {Fore.GREEN}{self.__sending_files_num}')
         logging.info(f'Total size: {Fore.GREEN}{convert_bytes(self.__sending_files_size)}')
         logging.info(f'Serialization format: {Fore.GREEN}{self.__config.serializer}')
         logging.info(f'Password: {Fore.GREEN}{self.__config.password}')
