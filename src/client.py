@@ -8,18 +8,18 @@ import logging
 
 from colorama import Fore, Style
 
-from .rules import ClientRules
+from .config import ClientConfig
 from . import aes, rsa
 from .elements import Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH
 from .utils import change_working_dir, convert_bytes, correct_path_separator, create_directory, digest_password_and_nonce, write_file
 
 
-class ClientConnection:
-    def __init__(self, address_and_port, serializer):
-        self.__connection = self.__init_client_socket()
+class Client:
+    def __init__(self, address_and_port, config: ClientConfig):
+        self.__client = self.__init_client_socket()
         self.__connect_to_server(address_and_port)
 
-        self.__serializer = serializer
+        self.__config = config
         self.__symmetric_key = aes.generate_key()
 
     @property
@@ -31,44 +31,44 @@ class ClientConnection:
 
     def __connect_to_server(self, address_and_port):
         try:
-            self.__connection.connect(address_and_port)
+            self.__client.connect(address_and_port)
         except ConnectionRefusedError:
             logging.info('Server is not available')
             exit()
 
     def send_data(self, data):
-        if self.__serializer == Serializer.PICKLE:
+        if self.__config.serializer == Serializer.PICKLE:
             serialized_data = pickle.dumps(data)
-        elif self.__serializer == Serializer.JSON:
+        elif self.__config.serializer == Serializer.JSON:
             serialized_data = json.dumps(data).encode()
 
         prefix_length = struct.pack(STRUCT_FORMAT, len(serialized_data))
-        self.__connection.sendall(prefix_length + serialized_data)
+        self.__client.sendall(prefix_length + serialized_data)
 
     def recv_data(self, is_encrypted=True):
-        prefix_length = self.__connection.recv(STRUCT_PACKED_LENGTH)
+        prefix_length = self.__client.recv(STRUCT_PACKED_LENGTH)
         length = struct.unpack(STRUCT_FORMAT, prefix_length)[0]
 
         data = b""
         while len(data) < length:
-            chunk = self.__connection.recv(length - len(data))
+            chunk = self.__client.recv(length - len(data))
             data += chunk
 
         if is_encrypted:
             data = aes.decrypt(self.symmetric_key, data)
 
-        if self.__serializer == Serializer.PICKLE:
+        if self.__config.serializer == Serializer.PICKLE:
             return pickle.loads(data)
-        elif self.__serializer == Serializer.JSON:
+        elif self.__config.serializer == Serializer.JSON:
             return json.loads(data.decode())
 
     def close(self):
-        self.__connection.close()
+        self.__client.close()
 
-class DirSyncReceiver(ClientConnection):
-    def __init__(self, address_and_port, rules: ClientRules):
-        self.__rules = rules
-        super().__init__(address_and_port, self.__rules.serializer)
+class DirSyncReceiver:
+    def __init__(self, client: Client, config: ClientConfig):
+        self.__client = client
+        self.__config = config
         self.__server_system = None
         self.__total_receiving_files_num = 0
         self.__is_writting_large_file = False
@@ -76,36 +76,36 @@ class DirSyncReceiver(ClientConnection):
         self.__transfered_files_num = 0
 
     def __recv_public_key_and_challenge_nonce(self):
-        data = self.recv_data(is_encrypted=False)
+        data = self.__client.recv_data(is_encrypted=False)
         public_key = data['public_key']
         nonce = data['nonce']
 
-        if self.__rules.serializer == Serializer.JSON:
+        if self.__config.serializer == Serializer.JSON:
             public_key = public_key.encode()
             nonce = base64.b64decode(nonce)
 
         return public_key, nonce
 
     def __encrypt_login_data(self, public_key, login_data):
-        if self.__rules.serializer == Serializer.PICKLE:
+        if self.__config.serializer == Serializer.PICKLE:
             serialized_login_data = pickle.dumps(login_data)
-        elif self.__rules.serializer == Serializer.JSON:
+        elif self.__config.serializer == Serializer.JSON:
             serialized_login_data = json.dumps(login_data).encode()
 
         encrypted_login_data = rsa.encrypt(public_key, serialized_login_data)
-        if self.__rules.serializer == Serializer.JSON:
+        if self.__config.serializer == Serializer.JSON:
             return base64.b64encode(encrypted_login_data).decode()
         return encrypted_login_data
 
     def __login(self, public_key, nonce):
         login_data = {
-            'auth_token': digest_password_and_nonce(self.__rules.password, nonce),
-            'symmetric_key': self.symmetric_key if self.__rules.serializer == Serializer.PICKLE else base64.b64encode(self.symmetric_key).decode()
+            'auth_token': digest_password_and_nonce(self.__config.password, nonce),
+            'symmetric_key': self.__client.symmetric_key if self.__config.serializer == Serializer.PICKLE else base64.b64encode(self.__client.symmetric_key).decode()
         }
-        self.send_data(
+        self.__client.send_data(
             {'encrypted_login_data': self.__encrypt_login_data(public_key, login_data)}
         )
-        return self.recv_data()
+        return self.__client.recv_data()
 
     def __write_file(self, data, is_large_file=False):
         file_name = correct_path_separator(data['file_name'], self.__server_system)
@@ -114,7 +114,7 @@ class DirSyncReceiver(ClientConnection):
         # if not in writting process -> write a new file mode='wb'
         mode = 'ab' if is_large_file and self.__is_writting_large_file else 'wb'
 
-        if self.__rules.serializer == Serializer.JSON:
+        if self.__config.serializer == Serializer.JSON:
             file_content = base64.b64decode(file_content)
 
         try:
@@ -131,10 +131,13 @@ class DirSyncReceiver(ClientConnection):
         self.__current_large_file_size += chunk_size
         logging.info(f'{Style.BRIGHT}Transfering{" " * (8 + 2 * len(str(self.__total_receiving_files_num)))}{Style.RESET_ALL}{file_name}: {convert_bytes(self.__current_large_file_size)}/{convert_bytes(file_size)}')
 
+    def close(self):
+        self.__client.close()
+
     def __handle_receiving_files(self):
         while True:
             try:
-                data = self.recv_data()
+                data = self.__client.recv_data()
             except struct.error:
                 # This exception raises when server suddenly closes
                 # by closing Terminal (running tab), power off, network issue
@@ -191,7 +194,7 @@ class DirSyncReceiver(ClientConnection):
 
         self.__server_system = response['system']
         self.__total_receiving_files_num = response['total_files']
-        if self.__rules.is_create_new_directory:
+        if self.__config.is_create_new_directory:
             root_directory_name = response['root_name']
             change_working_dir(root_directory_name)
 

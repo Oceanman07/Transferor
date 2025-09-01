@@ -4,7 +4,7 @@ import platform
 from .elements import PathSeparator
 
 
-class ServerRules:
+class ServerConfig:
     def __init__(self, serializer, password, max_clients, max_size, excluded_directories, excluded_files, excluded_file_suffixes, verbose):
         self.__server_system = platform.system()
         self.__root_directory = "."
@@ -82,7 +82,7 @@ class ServerRules:
     def is_verbose(self):
         return self.__verbose
 
-class ClientRules:
+class ClientConfig:
     def __init__(self, serializer, password, is_create_new_directory):
         self.__serializer = serializer
         self.__password = password

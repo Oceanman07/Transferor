@@ -3,9 +3,9 @@ import logging
 from colorama import Style, Fore
 
 from src.parser import parse_args
-from src.rules import ServerRules, ClientRules
-from src.server import ServerConnection, DirSyncSender, LoginRequestHandler
-from src.client import DirSyncReceiver
+from src.config import ServerConfig, ClientConfig
+from src.server import Server, DirSyncSender, LoginRequestHandler
+from src.client import Client, DirSyncReceiver
 
 
 def config_logging():
@@ -17,7 +17,7 @@ def config_logging():
     )
 
 def run_sender(args):
-    rules = ServerRules(
+    config = ServerConfig(
         serializer=args.serializer,
         password=args.password,
         max_clients=args.max_clients,
@@ -27,9 +27,9 @@ def run_sender(args):
         max_size=args.max_size,
         verbose=args.verbose
     )
-    server = ServerConnection((args.hostname, args.port), rules.serializer)
-    login_handler = LoginRequestHandler(server, rules.serializer, rules.password)
-    sender = DirSyncSender(server, login_handler, rules)
+    server = Server((args.hostname, args.port), config)
+    login_handler = LoginRequestHandler(server, config)
+    sender = DirSyncSender(server, login_handler, config)
     try:
         sender.run()
     except KeyboardInterrupt:
@@ -37,12 +37,13 @@ def run_sender(args):
         sender.close()
 
 def run_receiver(args):
-    rules = ClientRules(
+    config = ClientConfig(
         serializer=args.serializer,
         password=args.password,
         is_create_new_directory=args.create_new_directory
     )
-    receiver = DirSyncReceiver((args.hostname, args.port), rules)
+    client = Client((args.hostname, args.port), config)
+    receiver = DirSyncReceiver(client, config)
     try:
         receiver.run()
     except KeyboardInterrupt:
