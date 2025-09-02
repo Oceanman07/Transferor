@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import base64
 import socket
@@ -8,18 +9,17 @@ import logging
 
 from colorama import Fore, Style
 
-from .config import ClientConfig
 from . import aes, rsa
+from .config import Config
 from .elements import Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH
 from .utils import change_working_dir, convert_bytes, correct_path_separator, create_directory, digest_password_and_nonce, write_file
 
 
 class Client:
-    def __init__(self, address_and_port, config: ClientConfig):
-        self.__client = self.__init_client_socket()
-        self.__connect_to_server(address_and_port)
-
+    def __init__(self, config: Config):
         self.__config = config
+        self.__client = self.__init_client_socket()
+        self.__connect_to_server()
         self.__symmetric_key = aes.generate_key()
 
     @property
@@ -29,12 +29,12 @@ class Client:
     def __init_client_socket(self):
         return socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-    def __connect_to_server(self, address_and_port):
+    def __connect_to_server(self):
         try:
-            self.__client.connect(address_and_port)
+            self.__client.connect(self.__config.address_and_port)
         except ConnectionRefusedError:
             logging.info('Server is not available')
-            exit()
+            sys.exit(0)
 
     def send_data(self, data):
         if self.__config.serializer == Serializer.PICKLE:
@@ -66,7 +66,7 @@ class Client:
         self.__client.close()
 
 class LoginRequestClient:
-    def __init__(self, client: Client, config: ClientConfig):
+    def __init__(self, client: Client, config: Config):
         self.__client = client
         self.__config = config
 
@@ -116,7 +116,7 @@ class LoginRequestClient:
         return self.__client.recv_data()
 
 class DirSyncReceiver:
-    def __init__(self, client: Client, login_handler: LoginRequestClient, config: ClientConfig):
+    def __init__(self, client: Client, login_handler: LoginRequestClient, config: Config):
         self.__client = client
         self.__login_handler = login_handler
         self.__config = config
@@ -200,7 +200,6 @@ class DirSyncReceiver:
             return
 
         logging.info('>>> Server accepted')
-        logging.info(f'>>> Start receiving {response["total_files"]} files ({convert_bytes(response["total_size"])})')
 
         self.__server_system = response['system']
         self.__total_receiving_files_num = response['total_files']
@@ -208,5 +207,6 @@ class DirSyncReceiver:
             root_directory_name = response['root_name']
             change_working_dir(root_directory_name)
 
+        logging.info(f'>>> Start receiving {response["total_files"]} files ({convert_bytes(response["total_size"])})')
         self.__handle_receiving_files()
 

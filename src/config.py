@@ -1,13 +1,15 @@
 import os
 import platform
 
-from .elements import PathSeparator
+from .elements import PathSeparator, DEFAULT_DIRECTORY
 
 
-class ServerConfig:
-    def __init__(self, serializer, password, max_clients, max_size, excluded_directories, excluded_files, excluded_file_suffixes, verbose):
+class Config:
+    def __init__(self, hostname, port, serializer, password, max_clients, max_size, excluded_directories, excluded_files, excluded_file_suffixes, is_create_new_directory, verbose):
+        self.__hostname = hostname
+        self.__port = port
         self.__server_system = platform.system()
-        self.__root_directory = "."
+        self.__root_directory = DEFAULT_DIRECTORY
         self.__serializer = serializer
         self.__password = password
         self.__max_clients = max_clients
@@ -15,7 +17,12 @@ class ServerConfig:
         self.__excluded_directories = excluded_directories
         self.__excluded_files = excluded_files
         self.__excluded_file_suffixes = excluded_file_suffixes
+        self.__is_create_new_directory = is_create_new_directory
         self.__verbose = verbose
+
+    @property
+    def address_and_port(self):
+        return (self.__hostname, self.__port)
 
     @property
     def server_system(self):
@@ -57,6 +64,10 @@ class ServerConfig:
     def excluded_file_suffixes(self):
         return self.__excluded_file_suffixes
 
+    @property
+    def is_create_new_directory(self):
+        return self.__is_create_new_directory
+
     def is_valid_directory(self, directory):
         return all(os.path.basename(directory) != os.path.basename(excluded_dir) for excluded_dir in self.__excluded_directories)
 
@@ -81,22 +92,4 @@ class ServerConfig:
 
     def is_verbose(self):
         return self.__verbose
-
-class ClientConfig:
-    def __init__(self, serializer, password, is_create_new_directory):
-        self.__serializer = serializer
-        self.__password = password
-        self.__is_create_new_directory = is_create_new_directory
-
-    @property
-    def serializer(self):
-        return self.__serializer
-
-    @property
-    def password(self):
-        return self.__password
-
-    @property
-    def is_create_new_directory(self):
-        return self.__is_create_new_directory
 

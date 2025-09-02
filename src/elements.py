@@ -4,7 +4,8 @@ import platform
 _ONE_MB = 1024 * 1024
 _ONE_GB = 1024 * _ONE_MB
 
-# Default CLI args
+# Default config args
+DEFAULT_DIRECTORY = '.'
 DEFAULT_PORT = 50000
 DEFAULT_MAX_CLIENTS = 1
 DEFAULT_MAX_SIZE = _ONE_GB
@@ -14,7 +15,7 @@ STRUCT_FORMAT = "!Q"
 STRUCT_PACKED_LENGTH = 8 # Q = unsigned long long = 8 bytes
 
 # The maxinum file size for sending at once
-# if file size is bigger that this split into each 7MB
+# if file size is bigger that this split into each 5MB
 LARGE_FILE_SIZE = 5 * _ONE_MB
 CHUNK_FOR_LARGE_SIZE = LARGE_FILE_SIZE
 

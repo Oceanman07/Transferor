@@ -1,5 +1,4 @@
 import os
-import sys
 import socket
 import pickle
 import json
@@ -11,19 +10,18 @@ import threading
 
 from colorama import Fore, Style
 
-from .config import ServerConfig
 from . import aes, rsa
+from .config import Config
 from .utils import read_file, convert_bytes, get_random_challenge_nonce, digest_password_and_nonce
 from .elements import Serializer, TypeContent, CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
 
 
 class Server:
-    def __init__(self, address_and_port, config: ServerConfig):
+    def __init__(self, config: Config):
+        self.__config = config
         self.__server = self.__init_socket()
         self.__set_socket_options()
-        self.__bind(address_and_port)
-
-        self.__config = config
+        self.__bind()
         self.__private_key, self.__public_key = rsa.generate_keys()
 
     @property
@@ -39,12 +37,12 @@ class Server:
     def __init_socket(self):
         return socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-    def __bind(self, address_and_port):
+    def __bind(self):
         try:
-            self.__server.bind(address_and_port)
-            logging.info(f'Host server on {Fore.GREEN}{address_and_port[0]}:{address_and_port[1]}')
+            self.__server.bind(self.__config.address_and_port)
+            logging.info(f'Host server on {Fore.GREEN}{self.__config.address_and_port[0]}:{self.__config.address_and_port[1]}')
         except OSError:
-            raise Exception(f'Unable to bind requested address {Fore.GREEN}{address_and_port}')
+            raise Exception(f'Unable to bind requested address {Fore.GREEN}{self.__config.address_and_port}')
 
     def __set_socket_options(self):
         # prevent Address already in use error after server cashing then restarting immediately
@@ -93,7 +91,7 @@ class Server:
             self.__server.close()
 
 class LoginRequestServer:
-    def __init__(self, server: Server, config: ServerConfig):
+    def __init__(self, server: Server, config: Config):
         self.__server = server
         self.__config = config
         self.__is_reached_max_allowed_clients = False
@@ -161,7 +159,7 @@ class LoginRequestServer:
         return result
 
 class DirSyncSender:
-    def __init__(self, server: Server, login_handler: LoginRequestServer, config: ServerConfig):
+    def __init__(self, server: Server, login_handler: LoginRequestServer, config: Config):
         self.__server = server
         self.__login_handler = login_handler
         self.__config = config
@@ -348,7 +346,7 @@ class DirSyncSender:
         while True:
             if self.__is_done():
                 self.__server.close()
-                sys.exit(0)
+                return
             time.sleep(1)
 
     def __init_exit_on_complete_thread(self):
