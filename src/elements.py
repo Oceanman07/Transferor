@@ -13,6 +13,8 @@ DEFAULT_MAX_SIZE = _ONE_GB
 # Format character of struct
 STRUCT_FORMAT = "!Q"
 STRUCT_PACKED_LENGTH = 8 # Q = unsigned long long = 8 bytes
+ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_PICKLE_LENGTH = 300
+ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_JSON_LENGTH = 372
 
 # The maxinum file size for sending at once
 # if file size is bigger that this split into each 5MB

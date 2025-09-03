@@ -13,7 +13,8 @@ from colorama import Fore, Style
 from . import aes, rsa
 from .config import Config
 from .utils import read_file, read_file_in_chunk, convert_bytes, get_random_challenge_nonce, digest_password_and_nonce
-from .elements import Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
+from .elements import ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_JSON_LENGTH, ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_PICKLE_LENGTH, Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
+from .exceptions import LengthPrefixError
 
 
 class Server:
@@ -69,6 +70,10 @@ class Server:
     def recv_data(self, connection):
         length_prefix = connection.recv(STRUCT_PACKED_LENGTH)
         length = struct.unpack(STRUCT_FORMAT, length_prefix)[0]
+
+        if length not in (ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_PICKLE_LENGTH, ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_JSON_LENGTH):
+            connection.close()
+            raise LengthPrefixError
 
         data = b""
         while len(data) < length:
@@ -383,11 +388,16 @@ class DirSyncSender:
 
             try:
                 result = self.__login_handler.handle_login_request(connection)
+
             except struct.error:
                 # This exception raises when client's serialization format doesnt match with server
                 # then client failed to deserialize -> client exits the program
                 # then server receives nothing -> nothing for struct to unpack (unpack zero bytes)
                 logging.info(f'{Fore.RED}>>> Failed to communicate with {addr} - Probably wrong serialization format')
+                continue
+
+            except LengthPrefixError as e:
+                logging.info(f'{Fore.RED}>> Attack detected from {addr} - {e}')
                 continue
 
             if not result['accepted']:
