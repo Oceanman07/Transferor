@@ -7,12 +7,33 @@ class LengthPrefixError(Exception):
     }
 
     if the serialization format is pickle:
-        then the value is 300 bytes
+        the value is 300 bytes
 
     if the serialization format is json:
-        then the value is 372 bytes
+        the value is 372 bytes
 
     Prevent clients' attemps to sabotage the length prefix (8 bytes) with 1MB, 10MB, 100MB after unpacking - which should be 300 bytes or 372 bytes -> if not, the connection will get stuck
     """
     def __init__(self):
         super().__init__('Length prefix sabotage')
+
+class LoginDataKeyError(Exception):
+    """Raised when a client trying to fool the login data
+
+    Login data is also a dictionary after decrypting encrypted_login_data dictionary
+    {
+        'auth_token': value,
+        'symmetric_key': value
+    }
+
+    if 'auth_token' or 'symmetric_key' is changed or missed:
+        Exception will be raised
+
+    if another key appears inside the dictionary:
+        Exception will be raised
+
+    Prevent any potential damage from clients' modifications
+    """
+    def __init__(self):
+        super().__init__('Login data modification')
+

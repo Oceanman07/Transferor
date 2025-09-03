@@ -13,8 +13,8 @@ from colorama import Fore, Style
 from . import aes, rsa
 from .config import Config
 from .utils import read_file, read_file_in_chunk, convert_bytes, get_random_challenge_nonce, digest_password_and_nonce
-from .elements import ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_JSON_LENGTH, ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_PICKLE_LENGTH, Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
-from .exceptions import LengthPrefixError
+from .elements import ENCRYPTED_LOGIN_DATA_KEYS_NUM, ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_JSON_LENGTH, ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_PICKLE_LENGTH, Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
+from .exceptions import LengthPrefixError, LoginDataKeyError
 
 
 class Server:
@@ -72,7 +72,6 @@ class Server:
         length = struct.unpack(STRUCT_FORMAT, length_prefix)[0]
 
         if length not in (ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_PICKLE_LENGTH, ENCRYPTED_LOGIN_DATA_SERIALIZED_BY_JSON_LENGTH):
-            connection.close()
             raise LengthPrefixError
 
         data = b""
@@ -130,6 +129,10 @@ class LoginRequestServer:
             login_data = pickle.loads(serialized_login_data)
         elif self.__config.serializer == Serializer.JSON:
             login_data = json.loads(serialized_login_data.decode())
+
+        if not all(key in login_data for key in ('auth_token', 'symmetric_key')) \
+            or len(login_data) != ENCRYPTED_LOGIN_DATA_KEYS_NUM:
+            raise LoginDataKeyError
 
         return {
             'auth_token': login_data['auth_token'],
@@ -397,6 +400,12 @@ class DirSyncSender:
                 continue
 
             except LengthPrefixError as e:
+                connection.close()
+                logging.info(f'{Fore.RED}>> Attack detected from {addr} - {e}')
+                continue
+
+            except LoginDataKeyError as e:
+                connection.close()
                 logging.info(f'{Fore.RED}>> Attack detected from {addr} - {e}')
                 continue
 
