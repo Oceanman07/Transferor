@@ -12,8 +12,8 @@ from colorama import Fore, Style
 
 from . import aes, rsa
 from .config import Config
-from .utils import read_file, convert_bytes, get_random_challenge_nonce, digest_password_and_nonce
-from .elements import Serializer, TypeContent, CHUNK_FOR_LARGE_SIZE, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
+from .utils import read_file, read_file_in_chunk, convert_bytes, get_random_challenge_nonce, digest_password_and_nonce
+from .elements import Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
 
 
 class Server:
@@ -243,23 +243,19 @@ class DirSyncSender:
             'chunk': b"",
             'chunk_size': 0,
         }
+
         sent_chunk_size = 0
-        with open(file_path, 'rb') as f:
-            while True:
-                chunk = f.read(CHUNK_FOR_LARGE_SIZE)
-                if not chunk:
-                    break
+        for chunk in read_file_in_chunk(file_path):
+            data['chunk_size'] = len(chunk)
+            if self.__config.serializer == Serializer.JSON:
+                chunk = base64.b64encode(chunk).decode()
 
-                data['chunk_size'] = len(chunk)
-                if self.__config.serializer == Serializer.JSON:
-                    chunk = base64.b64encode(chunk).decode()
+            data['chunk'] = chunk
+            self.__server.send_data(client, data, self.__symmetric_keys[client])
 
-                data['chunk'] = chunk
-                self.__server.send_data(client, data, self.__symmetric_keys[client])
-
-                if self.__config.is_verbose():
-                    sent_chunk_size += data['chunk_size']
-                    logging.info(f'>>> Sent {Fore.GREEN}{self.__get_connection_addr(client)}{Fore.RESET} chunk=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(sent_chunk_size)}/{convert_bytes(data["file_size"])}')
+            if self.__config.is_verbose():
+                sent_chunk_size += data['chunk_size']
+                logging.info(f'>>> Sent {Fore.GREEN}{self.__get_connection_addr(client)}{Fore.RESET} chunk=[{Style.BRIGHT}{file_path}{Style.RESET_ALL}]: {convert_bytes(sent_chunk_size)}/{convert_bytes(data["file_size"])}')
 
         data.pop('chunk')
         data.pop('chunk_size')

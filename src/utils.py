@@ -3,7 +3,7 @@ import socket
 import hashlib
 import random
 
-from .elements import System, PathSeparator
+from .elements import CHUNK_FOR_LARGE_SIZE, System, PathSeparator
 
 
 def get_local_ipaddr():
@@ -32,9 +32,14 @@ def convert_bytes(size):
 def get_path_name(path):
     return os.path.basename(path)
 
-def read_file(path, mode='rb'):
-    with open(path, mode) as f:
+def read_file(path):
+    with open(path, 'rb') as f:
         return f.read()
+
+def read_file_in_chunk(path):
+    with open(path, 'rb') as f:
+        while chunk := f.read(CHUNK_FOR_LARGE_SIZE):
+            yield chunk
 
 def write_file(path, data, mode='wb'):
     with open(path, mode) as f:
