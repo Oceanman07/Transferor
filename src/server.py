@@ -304,13 +304,13 @@ class DirSyncSender:
         addr = self.__get_connection_addr(client)
         try:
             self.__sendall_files(client, self.__config.root_directory)
-        except (ConnectionResetError, BrokenPipeError) as e:
+        except (ConnectionResetError, BrokenPipeError):
             # This exception raises when suddenly losing connection with client
             # ResetError on Windows, BrokenPipe on Linux and macOS
             # which means the client socket is not available anymore so just remove (not disconnect)
             self.__sending_status[client] = True
             self.__remove_connection(client)
-            logging.info(f'{Fore.RED}>>> Lost connection with {addr} - {e}')
+            logging.info(f'{Fore.RED}>>> Lost connection with {addr}')
             return
         except (OSError, KeyError):
             # This exception raises when keyboardInterupt received
@@ -320,7 +320,6 @@ class DirSyncSender:
             # sendall_files -> send_small_file, send_lagre_file, send_directory -> they all need symmetric_key
             # (symmetric_key is in a dictionary where key=socket:value=symmetric_key)
             # and since all the clients socket are disconnected -> invalid key (KeyError: <socket.socket [closed]
-            self.__sending_status[client] = True
             return
 
         self.__sending_status[client] = True
