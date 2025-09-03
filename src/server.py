@@ -401,12 +401,12 @@ class DirSyncSender:
 
             except LengthPrefixError as e:
                 connection.close()
-                logging.info(f'{Fore.RED}>>> Attack detected from {addr} - {e}')
+                logging.info(f'{Fore.RED}>>> Suspicious activity detected {addr} - {e}')
                 continue
 
             except LoginDataKeyError as e:
                 connection.close()
-                logging.info(f'{Fore.RED}>>> Attack detected from {addr} - {e}')
+                logging.info(f'{Fore.RED}>>> Suspicious activity detected {addr} - {e}')
                 continue
 
             if not result['accepted']:

@@ -15,7 +15,7 @@ class LengthPrefixError(Exception):
     Prevent clients' attemps to sabotage the length prefix (8 bytes) with 1MB, 10MB, 100MB after unpacking - which should be 300 bytes or 372 bytes -> if not, the connection will get stuck
     """
     def __init__(self):
-        super().__init__('Length prefix sabotage')
+        super().__init__('Length prefix violation')
 
 class LoginDataKeyError(Exception):
     """Raised when a client trying to fool the login data

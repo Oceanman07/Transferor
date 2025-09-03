@@ -113,7 +113,16 @@ class LoginRequestClient:
         self.__client.send_data(
             {'encrypted_login_data': self.__encrypt_login_data(public_key, login_data)}
         )
-        return self.__client.recv_data()
+        try:
+            response = self.__client.recv_data()
+            return response
+        except (ConnectionResetError, struct.error):
+            # This exception raise when length prefix or login data is modified on purpose
+            # -> Server only closes the client socket
+            return {
+                'accepted': False,
+                'error': 'Length prefix of sending data or login data is probably modified'
+            }
 
 class DirSyncReceiver:
     def __init__(self, client: Client, login_handler: LoginRequestClient, config: Config):
