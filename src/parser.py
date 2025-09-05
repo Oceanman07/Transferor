@@ -42,8 +42,8 @@ def parse_args():
     parser.add_argument('--new', dest='create_new_directory', action='store_true',
         help="Create Sender's directory name then saving files, if not files will be saved in current directory")
 
-    parser.add_argument('--serializer', dest='serializer', default=Serializer.PICKLE, choices=[Serializer.PICKLE, Serializer.JSON],
-        help='Serialization format: pickle or json (default: pickle)')
+    parser.add_argument('-sf', '--serializer', dest='serializer', default=Serializer.JSON, choices=[Serializer.PICKLE, Serializer.JSON],
+        help='Serialization format (default: json)')
 
     parser.add_argument('-v', '--verbose', dest='verbose', action='store_true',
         help='Enable detailed logging')
