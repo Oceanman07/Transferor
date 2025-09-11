@@ -20,13 +20,21 @@ class LengthPrefixError(Exception):
 class LoginDataKeyError(Exception):
     """Raised when a client trying to fool the login data
 
+    Encrypted login data from client is a dictionary
+    {
+        'encrypted_login_data': value (value is an encrypted dictionary serialized by pickle or json)
+    }
+
+    if 'encrypted_login_data' key is modified:
+        Exception will be raised
+
     Login data is also a dictionary after decrypting encrypted_login_data dictionary
     {
         'auth_token': value,
         'symmetric_key': value
     }
 
-    if 'auth_token' or 'symmetric_key' is changed or missed:
+    if 'auth_token' or 'symmetric_key' key is changed or missed:
         Exception will be raised
 
     if another key appears inside the dictionary:

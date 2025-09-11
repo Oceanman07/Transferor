@@ -12,10 +12,22 @@ from colorama import Fore, Style
 
 from . import aes, rsa
 from .config import Config
-from .utils import read_file, read_file_in_chunk, convert_bytes, get_random_challenge_nonce, digest_password_and_nonce
-from .elements import Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH, LARGE_FILE_SIZE
-from .exceptions import LengthPrefixError, LoginDataKeyError
 from .filter import SecureFilter
+from .exceptions import LengthPrefixError, LoginDataKeyError
+from .elements import (
+    Serializer,
+    TypeContent,
+    STRUCT_FORMAT,
+    LARGE_FILE_SIZE,
+    STRUCT_PACKED_LENGTH
+)
+from .utils import (
+    read_file,
+    convert_bytes,
+    read_file_in_chunk,
+    get_random_challenge_nonce,
+    digest_password_and_nonce
+)
 
 
 class Server:
@@ -145,6 +157,10 @@ class LoginRequestServer:
         self.__send_public_key_and_challenge_nonce(client)
         # then receive encrypted_login_data encrypted by public key
         encrypted_login_data = self.__server.recv_data(client)
+
+        if not SecureFilter.is_valid_encrypted_login_data(encrypted_login_data):
+            raise LoginDataKeyError
+
         login_data = self.__decrypt_login_data(self.__server.private_key, encrypted_login_data['encrypted_login_data'])
 
         # default result
