@@ -11,19 +11,14 @@ from colorama import Fore, Style
 
 from . import aes, rsa
 from .config import Config
-from .elements import (
-    Serializer,
-    TypeContent,
-    STRUCT_FORMAT,
-    STRUCT_PACKED_LENGTH
-)
+from .elements import Serializer, TypeContent, STRUCT_FORMAT, STRUCT_PACKED_LENGTH
 from .utils import (
     write_file,
     convert_bytes,
     create_directory,
     change_working_dir,
     correct_path_separator,
-    digest_password_and_nonce
+    digest_password_and_nonce,
 )
 
 
@@ -45,7 +40,7 @@ class Client:
         try:
             self.__client.connect(self.__config.address_and_port)
         except ConnectionRefusedError:
-            logging.info('Server is not available')
+            logging.info("Server is not available")
             sys.exit(0)
 
     def send_data(self, data):
@@ -77,6 +72,7 @@ class Client:
     def close(self):
         self.__client.close()
 
+
 class LoginRequestClient:
     def __init__(self, client: Client, config: Config):
         self.__client = client
@@ -84,8 +80,8 @@ class LoginRequestClient:
 
     def __recv_public_key_and_challenge_nonce(self):
         data = self.__client.recv_data(is_encrypted=False)
-        public_key = data['public_key']
-        nonce = data['nonce']
+        public_key = data["public_key"]
+        nonce = data["nonce"]
 
         if self.__config.serializer == Serializer.JSON:
             public_key = public_key.encode()
@@ -110,20 +106,22 @@ class LoginRequestClient:
             public_key, nonce = self.__recv_public_key_and_challenge_nonce()
         except pickle.UnpicklingError:
             return {
-                'accepted': False,
-                'error': 'Invalid serialization format - Server probably uses JSON'
+                "accepted": False,
+                "error": "Invalid serialization format - Server probably uses JSON",
             }
         except UnicodeDecodeError:
             return {
-                'accepted': False,
-                'error': 'Invalid serialization format - Server probably uses PICKLE'
+                "accepted": False,
+                "error": "Invalid serialization format - Server probably uses PICKLE",
             }
         login_data = {
-            'auth_token': digest_password_and_nonce(self.__config.password, nonce),
-            'symmetric_key': self.__client.symmetric_key if self.__config.serializer == Serializer.PICKLE else base64.b64encode(self.__client.symmetric_key).decode()
+            "auth_token": digest_password_and_nonce(self.__config.password, nonce),
+            "symmetric_key": self.__client.symmetric_key
+            if self.__config.serializer == Serializer.PICKLE
+            else base64.b64encode(self.__client.symmetric_key).decode(),
         }
         self.__client.send_data(
-            {'encrypted_login_data': self.__encrypt_login_data(public_key, login_data)}
+            {"encrypted_login_data": self.__encrypt_login_data(public_key, login_data)}
         )
         try:
             response = self.__client.recv_data()
@@ -132,12 +130,15 @@ class LoginRequestClient:
             # This exception raise when length prefix or login data is modified on purpose
             # -> Server only closes the client socket
             return {
-                'accepted': False,
-                'error': 'Length prefix of sending data or login data is probably modified'
+                "accepted": False,
+                "error": "Length prefix of sending data or login data is probably modified",
             }
 
+
 class DirSyncReceiver:
-    def __init__(self, client: Client, login_handler: LoginRequestClient, config: Config):
+    def __init__(
+        self, client: Client, login_handler: LoginRequestClient, config: Config
+    ):
         self.__client = client
         self.__login_handler = login_handler
         self.__config = config
@@ -148,11 +149,11 @@ class DirSyncReceiver:
         self.__transfered_files_num = 0
 
     def __write_file(self, data, is_large_file=False):
-        file_name = correct_path_separator(data['file_name'], self.__server_system)
-        file_content = data['chunk'] if is_large_file else data['file_content']
+        file_name = correct_path_separator(data["file_name"], self.__server_system)
+        file_content = data["chunk"] if is_large_file else data["file_content"]
         # Check if the file is large and also in writting process -> continue writting mode='ab'
         # if not in writting process -> write a new file mode='wb'
-        mode = 'ab' if is_large_file and self.__is_writting_large_file else 'wb'
+        mode = "ab" if is_large_file and self.__is_writting_large_file else "wb"
 
         if self.__config.serializer == Serializer.JSON:
             file_content = base64.b64decode(file_content)
@@ -161,15 +162,19 @@ class DirSyncReceiver:
             write_file(os.path.join(os.getcwd(), file_name), file_content, mode=mode)
         except OSError:
             # this exception raises when trying to write "Icon\r" (Icon directory file) from macOS
-            logging.info(f'{Fore.RED}>>> Failed to write {file_name}')
+            logging.info(f"{Fore.RED}>>> Failed to write {file_name}")
 
     def __log_written_file(self, file_name, file_size):
         self.__transfered_files_num += 1
-        logging.info(f'{Style.BRIGHT}Transfered [{str(self.__transfered_files_num).zfill(len(str(self.__total_receiving_files_num)))}/{self.__total_receiving_files_num}]{Style.RESET_ALL}     {file_name}: {convert_bytes(file_size)}')
+        logging.info(
+            f"{Style.BRIGHT}Transfered [{str(self.__transfered_files_num).zfill(len(str(self.__total_receiving_files_num)))}/{self.__total_receiving_files_num}]{Style.RESET_ALL}     {file_name}: {convert_bytes(file_size)}"
+        )
 
     def __log_during_writting_large_file(self, file_name, file_size, chunk_size):
         self.__current_large_file_size += chunk_size
-        logging.info(f'{Style.BRIGHT}Transfering{" " * (8 + 2 * len(str(self.__total_receiving_files_num)))}{Style.RESET_ALL}{file_name}: {convert_bytes(self.__current_large_file_size)}/{convert_bytes(file_size)}')
+        logging.info(
+            f"{Style.BRIGHT}Transfering{' ' * (8 + 2 * len(str(self.__total_receiving_files_num)))}{Style.RESET_ALL}{file_name}: {convert_bytes(self.__current_large_file_size)}/{convert_bytes(file_size)}"
+        )
 
     def close(self):
         self.__client.close()
@@ -182,34 +187,40 @@ class DirSyncReceiver:
                 # This exception raises when server suddenly closes
                 # by closing Terminal (running tab), power off, network issue
                 # not by actively pressing Ctrl+C (Server will send close signal)
-                logging.info(f'{Fore.RED}>>> Lost connection to server - Server probably crashed')
+                logging.info(
+                    f"{Fore.RED}>>> Lost connection to server - Server probably crashed"
+                )
                 return
 
-            if data['content_type'] == TypeContent.FILE:
-                if not data['is_large_file']:
+            if data["content_type"] == TypeContent.FILE:
+                if not data["is_large_file"]:
                     self.__write_file(data)
-                    self.__log_written_file(data['file_name'], data['file_size'])
+                    self.__log_written_file(data["file_name"], data["file_size"])
                 else:
-                    if data['done']:
+                    if data["done"]:
                         self.__is_writting_large_file = False
                         self.__current_large_file_size = 0
-                        self.__log_written_file(data['file_name'], data['file_size'])
+                        self.__log_written_file(data["file_name"], data["file_size"])
                     else:
                         self.__is_writting_large_file = True
                         self.__write_file(data, is_large_file=True)
-                        self.__log_during_writting_large_file(data['file_name'], data['file_size'], data['chunk_size'])
+                        self.__log_during_writting_large_file(
+                            data["file_name"], data["file_size"], data["chunk_size"]
+                        )
 
-            elif data['content_type'] == TypeContent.DIRECTORY:
-                directory_name = correct_path_separator(data['dir_name'], self.__server_system)
+            elif data["content_type"] == TypeContent.DIRECTORY:
+                directory_name = correct_path_separator(
+                    data["dir_name"], self.__server_system
+                )
                 create_directory(directory_name)
 
-            elif data['content_type'] == TypeContent.CLOSE_SIGNAL:
-                logging.info(f'{Fore.RED}>>> Server is closed')
+            elif data["content_type"] == TypeContent.CLOSE_SIGNAL:
+                logging.info(f"{Fore.RED}>>> Server is closed")
                 self.close()
                 return
 
-            elif data['content_type'] == TypeContent.SUCCESSFUL:
-                logging.info('>>> Succesfully received')
+            elif data["content_type"] == TypeContent.SUCCESSFUL:
+                logging.info(">>> Succesfully received")
                 self.close()
                 return
 
@@ -220,14 +231,15 @@ class DirSyncReceiver:
             logging.info(response["error"])
             return
 
-        logging.info('>>> Server accepted')
+        logging.info(">>> Server accepted")
 
-        self.__server_system = response['system']
-        self.__total_receiving_files_num = response['total_files']
+        self.__server_system = response["system"]
+        self.__total_receiving_files_num = response["total_files"]
         if self.__config.is_create_new_directory:
-            root_directory_name = response['root_name']
+            root_directory_name = response["root_name"]
             change_working_dir(root_directory_name)
 
-        logging.info(f'>>> Start receiving {response["total_files"]} files ({convert_bytes(response["total_size"])})')
+        logging.info(
+            f">>> Start receiving {response['total_files']} files ({convert_bytes(response['total_size'])})"
+        )
         self.__handle_receiving_files()
-

@@ -9,11 +9,12 @@ def generate_keys():
 
     return private_key, public_key
 
+
 def encrypt(public_key, data):
     cipher = PKCS1_OAEP.new(RSA.import_key(public_key))
     return cipher.encrypt(data)
 
+
 def decrypt(private_key, encrypted_data):
     cipher = PKCS1_OAEP.new(RSA.import_key(private_key))
     return cipher.decrypt(encrypted_data)
-

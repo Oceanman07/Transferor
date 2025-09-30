@@ -5,7 +5,20 @@ from .elements import PathSeparator, DEFAULT_DIRECTORY
 
 
 class Config:
-    def __init__(self, hostname, port, serializer, password, max_clients, max_size, excluded_directories, excluded_files, excluded_file_suffixes, is_create_new_directory, verbose):
+    def __init__(
+        self,
+        hostname,
+        port,
+        serializer,
+        password,
+        max_clients,
+        max_size,
+        excluded_directories,
+        excluded_files,
+        excluded_file_suffixes,
+        is_create_new_directory,
+        verbose,
+    ):
         self.__hostname = hostname
         self.__port = port
         self.__server_system = platform.system()
@@ -69,7 +82,10 @@ class Config:
         return self.__is_create_new_directory
 
     def is_valid_directory(self, directory):
-        return all(os.path.basename(directory) != os.path.basename(excluded_dir) for excluded_dir in self.__excluded_directories)
+        return all(
+            os.path.basename(directory) != os.path.basename(excluded_dir)
+            for excluded_dir in self.__excluded_directories
+        )
 
     def __is_valid_size(self, file):
         file_size = os.path.getsize(file)
@@ -79,7 +95,10 @@ class Config:
         return os.path.basename(file) not in self.__excluded_files
 
     def __is_valid_file_suffixes(self, file):
-        return all(not file.endswith(excluded_suffix) for excluded_suffix in self.__excluded_file_suffixes)
+        return all(
+            not file.endswith(excluded_suffix)
+            for excluded_suffix in self.__excluded_file_suffixes
+        )
 
     def is_valid_file(self, file):
         if not self.__is_valid_filename(file):
@@ -92,4 +111,3 @@ class Config:
 
     def is_verbose(self):
         return self.__verbose
-
